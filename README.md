@@ -1,6 +1,6 @@
 # n8n Automation Portfolio
 
-Automations for **Meta ads, e-commerce and content** — built in [n8n](https://n8n.io) by a media buyer, so they track the numbers that matter (ROAS, CPA, hook rate).
+Automations for **Meta ads, e-commerce and content** — built in [n8n](https://n8n.io): triggers, API integrations, AI agents and human-approval steps.
 
 | Project | Type | What it does |
 |---|---|---|
