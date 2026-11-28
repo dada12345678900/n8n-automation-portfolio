@@ -1,0 +1,686 @@
+{
+  "name": "montage-youtube-dropbox",
+  "nodes": [
+    {
+      "id": "ef4b0e6c-b78e-4500-bb70-2cdd7a9bfcbe",
+      "name": "Schedule Trigger",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "cronExpression",
+              "expression": "0 10,18 * * *"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "5e2390a7-b137-4c18-9e84-e6a9053493db",
+      "name": "CONFIG",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        220,
+        0
+      ],
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "1456de60-ec5b-46d3-9a7c-4dd5edff3557",
+              "name": "timezone",
+              "value": "Asia/Manila",
+              "type": "string"
+            },
+            {
+              "id": "fd246a3d-700e-44ac-bcf8-b0e0fdc6faa9",
+              "name": "uploadTimes",
+              "value": "Set in the Schedule Trigger (default 10:00 and 18:00 Manila)",
+              "type": "string"
+            },
+            {
+              "id": "fa8ed3dd-4077-481d-ae60-aa082eab99b2",
+              "name": "privacy",
+              "value": "private",
+              "type": "string"
+            },
+            {
+              "id": "8346ce79-5e72-4e8b-a5cb-a0f7fa669939",
+              "name": "readyDir",
+              "value": "/files/montage/ready",
+              "type": "string"
+            },
+            {
+              "id": "0730e797-037c-4e6d-87ee-215e84ac74b0",
+              "name": "doneDir",
+              "value": "/files/montage/done",
+              "type": "string"
+            },
+            {
+              "id": "010a5c7b-5d87-451b-9409-10df69e44505",
+              "name": "afterSuccess",
+              "value": "delete",
+              "type": "string"
+            },
+            {
+              "id": "8ea2d73e-82a1-4b21-b108-8e20782e08f6",
+              "name": "dropboxRoot",
+              "value": "/Montages",
+              "type": "string"
+            },
+            {
+              "id": "17862f05-a365-4195-92d5-88d6cfdd73d5",
+              "name": "sheetId",
+              "value": "PUT_GOOGLE_SHEET_ID_HERE",
+              "type": "string"
+            },
+            {
+              "id": "ef9b2177-bc14-4125-8b1c-620579e80df0",
+              "name": "sheetTab",
+              "value": "Montage log",
+              "type": "string"
+            },
+            {
+              "id": "961b657b-e4fc-475c-971e-f1cbb8f5d688",
+              "name": "youtubeCategoryId",
+              "value": "24",
+              "type": "string"
+            },
+            {
+              "id": "bf744b4e-f2ec-485b-a838-85e4480e3b87",
+              "name": "regionCode",
+              "value": "PH",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "fd84ae1c-f148-4f40-8f2e-fbc57b4745bb",
+      "name": "Find oldest video",
+      "type": "n8n-nodes-base.executeCommand",
+      "typeVersion": 1,
+      "position": [
+        440,
+        0
+      ],
+      "parameters": {
+        "command": "=cd \"{{$json.readyDir}}\" || exit 1\nls -tr | grep -iE '\\.(mp4|mov|mkv|webm)$' | while IFS= read -r f; do b=\"${f%.*}\"; if [ -f \"$b.json\" ]; then printf '%s\\t%s\\n' \"$f\" \"$(stat -c %s \"$f\")\"; break; fi; done"
+      }
+    },
+    {
+      "id": "ef862937-b572-4e55-b9f5-3ce3dc3c1c3b",
+      "name": "Parse pick",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        660,
+        0
+      ],
+      "parameters": {
+        "jsCode": "const cfg=$('CONFIG').first().json;\nconst line=($json.stdout||'').trim();\nif(!line) return [];  // nothing ready: stop quietly\nconst [file,size]=line.split('\\t');\nconst base=file.replace(/\\.[^.]+$/,'');\nconst d=new Date(new Date().toLocaleString('en-US',{timeZone:cfg.timezone}));\nconst ym=d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0');\nreturn [{json:{file,base,localSize:Number(size),videoPath:cfg.readyDir+'/'+file,sidecarPath:cfg.readyDir+'/'+base+'.json',dropboxPath:cfg.dropboxRoot+'/'+ym+'/'+file,date:d.toISOString().slice(0,10)}}];"
+      }
+    },
+    {
+      "id": "71d85f84-0e37-4f66-965c-ee4e0b4f918b",
+      "name": "Read sidecar",
+      "type": "n8n-nodes-base.readWriteFile",
+      "typeVersion": 1,
+      "position": [
+        880,
+        0
+      ],
+      "parameters": {
+        "operation": "read",
+        "fileSelector": "={{$json.sidecarPath}}",
+        "options": {
+          "dataPropertyName": "sidecar"
+        }
+      }
+    },
+    {
+      "id": "619aa288-9024-4203-83d2-749fde3464c1",
+      "name": "Build metadata",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1100,
+        0
+      ],
+      "parameters": {
+        "jsCode": "const pick=$('Parse pick').first().json;\nconst buf=await this.helpers.getBinaryDataBuffer(0,'sidecar');\nlet m; try{m=JSON.parse(buf.toString('utf8'));}catch(e){throw new Error('Sidecar JSON is broken: '+pick.sidecarPath);}\nif(!m.title) throw new Error('Sidecar has no title: '+pick.sidecarPath);\nconst tags=Array.isArray(m.tags)?m.tags.join(','):(m.tags||'');\n// Shorts check: no ffprobe in the container, so duration/width/height come from the sidecar\nconst dur=Number(m.duration), w=Number(m.width), h=Number(m.height);\nconst bad=[];\nif(!(dur>0)) bad.push('sidecar missing duration'); else if(dur>60) bad.push(`too long: ${dur}s (max 60)`);\nif(!(w>0&&h>0)) bad.push('sidecar missing width/height'); else if(h<=w) bad.push(`not vertical: ${w}x${h}`);\nlet title=String(m.title), description=m.description||'';\nif(!/#shorts/i.test(title+' '+description)) description=(description?description+'\\n\\n':'')+'#Shorts';\nreturn [{json:{...pick,title:title.slice(0,100),description,tags,duration:dur,width:w,height:h,shortsOk:bad.length===0,shortsProblems:bad.join(' | ')}}];"
+      }
+    },
+    {
+      "id": "564fa5d3-2199-4064-b0a3-2c8b0487f253",
+      "name": "Is it a Short?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        1210,
+        0
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "combinator": "and",
+          "conditions": [
+            {
+              "id": "6701b503-0b2a-4455-8949-1a6037f1d6d3",
+              "leftValue": "={{$json.shortsOk}}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ]
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "b0d97125-6ce7-4736-ab0e-ad0140cbdb30",
+      "name": "Alert: not a Short (telegram, optional)",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        1430,
+        240
+      ],
+      "parameters": {
+        "chatId": "PUT_CHAT_ID",
+        "text": "=Skipped {{$json.file}}: {{$json.shortsProblems}}. Nothing uploaded or deleted.",
+        "additionalFields": {}
+      },
+      "disabled": true
+    },
+    {
+      "id": "bc37d593-3958-4140-b8e0-7b76e17741c0",
+      "name": "Alert: skip run",
+      "type": "n8n-nodes-base.stopAndError",
+      "typeVersion": 1,
+      "position": [
+        1650,
+        240
+      ],
+      "parameters": {
+        "errorMessage": "=Skipped {{$('Build metadata').first().json.file}} (not a valid Short): {{$('Build metadata').first().json.shortsProblems}}. Nothing uploaded or deleted. Fix it or move it out of ready/."
+      }
+    },
+    {
+      "id": "53c7b41f-ad5e-4383-b279-1042441a09a8",
+      "name": "Read video",
+      "type": "n8n-nodes-base.readWriteFile",
+      "typeVersion": 1,
+      "position": [
+        1320,
+        0
+      ],
+      "parameters": {
+        "operation": "read",
+        "fileSelector": "={{$json.videoPath}}",
+        "options": {
+          "dataPropertyName": "video"
+        }
+      }
+    },
+    {
+      "id": "a442470e-d8b0-41c2-9bce-5571b8c56c9a",
+      "name": "YouTube upload",
+      "type": "n8n-nodes-base.youTube",
+      "typeVersion": 1,
+      "position": [
+        1540,
+        0
+      ],
+      "parameters": {
+        "resource": "video",
+        "operation": "upload",
+        "title": "={{$('Build metadata').first().json.title}}",
+        "regionCode": "={{$('CONFIG').first().json.regionCode}}",
+        "categoryId": "={{$('CONFIG').first().json.youtubeCategoryId}}",
+        "binaryProperty": "video",
+        "options": {
+          "description": "={{$('Build metadata').first().json.description}}",
+          "tags": "={{$('Build metadata').first().json.tags}}",
+          "privacyStatus": "={{$('CONFIG').first().json.privacy}}"
+        }
+      },
+      "continueOnFail": true
+    },
+    {
+      "id": "2e5d4a35-21ca-4530-85f5-58221492a0a0",
+      "name": "Re-read video for Dropbox",
+      "type": "n8n-nodes-base.readWriteFile",
+      "typeVersion": 1,
+      "position": [
+        1760,
+        0
+      ],
+      "parameters": {
+        "operation": "read",
+        "fileSelector": "={{$('Build metadata').first().json.videoPath}}",
+        "options": {
+          "dataPropertyName": "video"
+        }
+      }
+    },
+    {
+      "id": "29cefff5-6135-4481-bd10-9a66495473c8",
+      "name": "Dropbox upload",
+      "type": "n8n-nodes-base.dropbox",
+      "typeVersion": 1,
+      "position": [
+        1980,
+        0
+      ],
+      "parameters": {
+        "authentication": "oAuth2",
+        "operation": "upload",
+        "path": "={{$('Build metadata').first().json.dropboxPath}}",
+        "binaryData": true,
+        "binaryPropertyName": "video"
+      },
+      "continueOnFail": true
+    },
+    {
+      "id": "92fc0b4c-126b-41d4-a2bf-3786b49410af",
+      "name": "Verify",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2200,
+        0
+      ],
+      "parameters": {
+        "jsCode": "const m=$('Build metadata').first().json;\nconst y=$('YouTube upload').first().json||{};\nconst d=$json||{};\nconst youtubeId=y.id||y.uploadId||'';\nconst dropboxSize=Number(d.size||0);\nconst ok=!!youtubeId && dropboxSize>0 && dropboxSize===m.localSize;\nconst problems=[];\nif(!youtubeId) problems.push('YouTube gave no video id'+(y.error?': '+JSON.stringify(y.error):''));\nif(dropboxSize!==m.localSize) problems.push(`Dropbox size ${dropboxSize} != local ${m.localSize}`+(d.error?': '+JSON.stringify(d.error):''));\nreturn [{json:{...m,youtubeId,dropboxSize,dropboxPathFinal:d.path_display||m.dropboxPath,ok,problems:problems.join(' | ')}}];"
+      }
+    },
+    {
+      "id": "3ffca8e6-2450-42c0-83e7-53bc755b8fab",
+      "name": "Verified?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        2420,
+        0
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "combinator": "and",
+          "conditions": [
+            {
+              "id": "1c0ac1d8-6599-400f-800a-6817fc13773b",
+              "leftValue": "={{$json.ok}}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ]
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "09ca5d9d-4fb5-4125-83ba-ada59372f881",
+      "name": "Delete (or move) local files",
+      "type": "n8n-nodes-base.executeCommand",
+      "typeVersion": 1,
+      "position": [
+        2640,
+        -100
+      ],
+      "parameters": {
+        "command": "={{ $('CONFIG').first().json.afterSuccess==='move' ? `mkdir -p \"${$('CONFIG').first().json.doneDir}\" && mv \"${$json.videoPath}\" \"${$json.sidecarPath}\" \"${$('CONFIG').first().json.doneDir}/\"` : `rm -f \"${$json.videoPath}\" \"${$json.sidecarPath}\"` }}"
+      }
+    },
+    {
+      "id": "230986c5-7081-46cf-865e-3bd5706d4fc5",
+      "name": "Log to Google Sheet",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [
+        2860,
+        -100
+      ],
+      "parameters": {
+        "operation": "append",
+        "documentId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "={{$('CONFIG').first().json.sheetId}}"
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "name",
+          "value": "={{$('CONFIG').first().json.sheetTab}}"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "date": "={{$('Verify').first().json.date}}",
+            "title": "={{$('Verify').first().json.title}}",
+            "youtube_id": "={{$('Verify').first().json.youtubeId}}",
+            "dropbox_path": "={{$('Verify').first().json.dropboxPathFinal}}"
+          },
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "date",
+              "displayName": "date",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "title",
+              "displayName": "title",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "youtube_id",
+              "displayName": "youtube_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "dropbox_path",
+              "displayName": "dropbox_path",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            }
+          ]
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "20bc4572-5242-42c8-805f-74db24119845",
+      "name": "Telegram ping (optional)",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        3080,
+        -100
+      ],
+      "parameters": {
+        "chatId": "PUT_CHAT_ID",
+        "text": "=Montage uploaded (private): {{$('Verify').first().json.title}} https://youtu.be/{{$('Verify').first().json.youtubeId}}",
+        "additionalFields": {}
+      },
+      "disabled": true
+    },
+    {
+      "id": "a8281852-75be-43db-9ebe-d949c0d16707",
+      "name": "Alert: telegram (optional)",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        2640,
+        120
+      ],
+      "parameters": {
+        "chatId": "PUT_CHAT_ID",
+        "text": "=Montage upload FAILED, nothing deleted. {{$json.file}}: {{$json.problems}}",
+        "additionalFields": {}
+      },
+      "disabled": true
+    },
+    {
+      "id": "66d3945a-342f-4ab4-af94-6a1d1837fb06",
+      "name": "Alert: fail run",
+      "type": "n8n-nodes-base.stopAndError",
+      "typeVersion": 1,
+      "position": [
+        2860,
+        120
+      ],
+      "parameters": {
+        "errorMessage": "=Montage verify failed, nothing deleted. {{$('Verify').first().json.file}}: {{$('Verify').first().json.problems}}"
+      }
+    }
+  ],
+  "connections": {
+    "Schedule Trigger": {
+      "main": [
+        [
+          {
+            "node": "CONFIG",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "CONFIG": {
+      "main": [
+        [
+          {
+            "node": "Find oldest video",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Find oldest video": {
+      "main": [
+        [
+          {
+            "node": "Parse pick",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Parse pick": {
+      "main": [
+        [
+          {
+            "node": "Read sidecar",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read sidecar": {
+      "main": [
+        [
+          {
+            "node": "Build metadata",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build metadata": {
+      "main": [
+        [
+          {
+            "node": "Is it a Short?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Is it a Short?": {
+      "main": [
+        [
+          {
+            "node": "Read video",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Alert: not a Short (telegram, optional)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Alert: not a Short (telegram, optional)": {
+      "main": [
+        [
+          {
+            "node": "Alert: skip run",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read video": {
+      "main": [
+        [
+          {
+            "node": "YouTube upload",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "YouTube upload": {
+      "main": [
+        [
+          {
+            "node": "Re-read video for Dropbox",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Re-read video for Dropbox": {
+      "main": [
+        [
+          {
+            "node": "Dropbox upload",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Dropbox upload": {
+      "main": [
+        [
+          {
+            "node": "Verify",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Verify": {
+      "main": [
+        [
+          {
+            "node": "Verified?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Verified?": {
+      "main": [
+        [
+          {
+            "node": "Delete (or move) local files",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Alert: telegram (optional)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Alert: telegram (optional)": {
+      "main": [
+        [
+          {
+            "node": "Alert: fail run",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Delete (or move) local files": {
+      "main": [
+        [
+          {
+            "node": "Log to Google Sheet",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Log to Google Sheet": {
+      "main": [
+        [
+          {
+            "node": "Telegram ping (optional)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "timezone": "Asia/Manila",
+    "executionOrder": "v1"
+  }
+}

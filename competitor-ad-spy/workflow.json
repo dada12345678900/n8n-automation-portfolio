@@ -1,0 +1,597 @@
+{
+  "name": "competitor-ad-spy",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "cronExpression",
+              "expression": "0 9 * * 1"
+            }
+          ]
+        }
+      },
+      "id": "b30422dd-f80f-41ff-9b70-f6a725c1fad2",
+      "name": "Schedule Trigger",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "competitor_pages",
+              "name": "competitor_pages",
+              "value": "https://www.facebook.com/REPLACE_COMPETITOR_1, https://www.facebook.com/REPLACE_COMPETITOR_2",
+              "type": "string"
+            },
+            {
+              "id": "country",
+              "name": "country",
+              "value": "US",
+              "type": "string"
+            },
+            {
+              "id": "min_days_running",
+              "name": "min_days_running",
+              "value": 30,
+              "type": "number"
+            },
+            {
+              "id": "max_ads_per_page",
+              "name": "max_ads_per_page",
+              "value": 30,
+              "type": "number"
+            },
+            {
+              "id": "max_ads_for_brief",
+              "name": "max_ads_for_brief",
+              "value": 15,
+              "type": "number"
+            },
+            {
+              "id": "apify_actor",
+              "name": "apify_actor",
+              "value": "curious_coder~facebook-ads-library-scraper",
+              "type": "string"
+            },
+            {
+              "id": "sheet_id",
+              "name": "sheet_id",
+              "value": "REPLACE_WITH_GOOGLE_SHEET_ID",
+              "type": "string"
+            },
+            {
+              "id": "telegram_chat_id",
+              "name": "telegram_chat_id",
+              "value": "REPLACE_WITH_TELEGRAM_CHAT_ID",
+              "type": "string"
+            },
+            {
+              "id": "brand_name",
+              "name": "brand_name",
+              "value": "My Brand",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "de00ae23-cdde-4d99-869b-c05634310844",
+      "name": "CONFIG",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        220,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "=https://api.apify.com/v2/acts/{{ $json.apify_actor }}/run-sync-get-dataset-items",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpQueryAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({\n  urls: $json.competitor_pages.split(',').map(u => ({ url: 'https://www.facebook.com/ads/library/?active_status=active&ad_type=all&country=' + $json.country + '&view_all_page_id=&search_type=page&q=' + encodeURIComponent(u.trim()) })),\n  count: $json.max_ads_per_page,\n  'scrapePageAds.activeStatus': 'active'\n}) }}",
+        "options": {
+          "timeout": 300000
+        }
+      },
+      "id": "b12e7be2-be80-4493-af3a-d2a3b83c6a7a",
+      "name": "Apify: scrape Ad Library",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        440,
+        0
+      ],
+      "notes": "PAID: uses Apify credits. Credential: Query Auth, name=token, value=Apify API token."
+    },
+    {
+      "parameters": {
+        "jsCode": "const cfg = (() => { for (const n of ['CONFIG', 'SAMPLE data']) { try { const j = $(n).first().json; return j.cfg || j; } catch (e) {} } return {}; })();\n// Keep ads that have been running at least min_days_running. Handles several Apify output shapes.\nconst minDays = Number(cfg.min_days_running) || 30;\nconst now = Date.now();\nconst toMs = v => { if (v == null || v === '') return null; if (typeof v === 'number') return v < 1e12 ? v * 1000 : v; const t = Date.parse(v); return isNaN(t) ? null : t; };\nconst out = [];\nfor (const it of $input.all()) {\n  const a = it.json;\n  const snap = a.snapshot || {};\n  const card = (snap.cards && snap.cards[0]) || {};\n  const start = toMs(a.start_date ?? a.startDate ?? a.ad_delivery_start_time);\n  if (!start) continue;\n  const end = toMs(a.end_date ?? a.endDate ?? a.ad_delivery_stop_time);\n  const days = Math.floor(((a.is_active === false && end) ? end : now) - start) / 86400000;\n  if (days < minDays) continue;\n  const body = (snap.body && (snap.body.text || snap.body.markup && snap.body.markup.__html)) || card.body || a.ad_creative_body || a.body || '';\n  out.push({ json: {\n    week_of: new Date(now + 8*3600*1000).toISOString().slice(0,10),\n    page_name: a.page_name || snap.page_name || a.pageName || '',\n    ad_id: String(a.ad_archive_id || a.adArchiveID || a.id || ''),\n    days_running: Math.floor(days),\n    format: (snap.display_format || a.display_format || (snap.videos && snap.videos.length ? 'VIDEO' : 'IMAGE') || '').toString().toUpperCase(),\n    headline: snap.title || card.title || a.title || '',\n    body: String(body).slice(0, 1200),\n    cta: snap.cta_text || card.cta_text || a.cta_text || '',\n    landing_url: snap.link_url || card.link_url || a.link_url || '',\n    ad_library_url: a.url || (a.ad_archive_id ? 'https://www.facebook.com/ads/library/?id=' + a.ad_archive_id : '')\n  }});\n}\nout.sort((x, y) => y.json.days_running - x.json.days_running);\nreturn out;\n"
+      },
+      "id": "89686005-5592-46a9-81fc-60fbbb44ab30",
+      "name": "Filter long-running ads",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        660,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const cfg = (() => { for (const n of ['CONFIG', 'SAMPLE data']) { try { const j = $(n).first().json; return j.cfg || j; } catch (e) {} } return {}; })();\n// Build ONE prompt for all long-running ads (cheaper than one AI call per ad)\nconst ads = $input.all().map(i => i.json).slice(0, Number(cfg.max_ads_for_brief) || 15);\nif (!ads.length) return [{ json: { prompt: '', ads: [], empty: true } }];\nconst list = ads.map((a, i) => `#${i+1} id=${a.ad_id} page=${a.page_name} days=${a.days_running} format=${a.format}\\nheadline: ${a.headline}\\nbody: ${a.body}\\ncta: ${a.cta}`).join('\\n\\n');\nconst prompt = `You are a senior DTC creative strategist. Below are competitor Meta ads that have run ${cfg.min_days_running}+ days (long-running ads are usually profitable).\nFor EACH ad, extract: hook (the first line or opening idea), angle (the core persuasion idea), offer (discount, bundle, guarantee, or \"none\"), format (video, image, carousel, UGC, etc.).\nThen write ONE creative brief for ${cfg.brand_name}: 3 ad concepts to test this week, each with hook, angle, format, and a 2-line script idea. Use only what you see in the ads. Do not invent results or numbers.\n\nReply with JSON only, no markdown fences, exactly this shape:\n{\"ads\":[{\"ad_id\":\"...\",\"hook\":\"...\",\"angle\":\"...\",\"offer\":\"...\",\"format\":\"...\"}],\"brief\":\"plain text brief, under 1200 characters\"}\n\nADS:\n${list}`;\nreturn [{ json: { prompt, ads } }];\n"
+      },
+      "id": "26809749-6149-4c9c-81df-11371f2e1e37",
+      "name": "Build AI prompt",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        880,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "promptType": "define",
+        "text": "={{ $json.prompt }}"
+      },
+      "id": "aa05b9c2-9018-4655-a868-a5815c6d44a7",
+      "name": "Gemini: extract + brief",
+      "type": "@n8n/n8n-nodes-langchain.chainLlm",
+      "typeVersion": 1.5,
+      "position": [
+        1100,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "modelName": "models/gemini-2.0-flash",
+        "options": {
+          "temperature": 0.3
+        }
+      },
+      "id": "82d4df09-4aeb-4dff-a118-7c3d936cb678",
+      "name": "Gemini: extract + brief model",
+      "type": "@n8n/n8n-nodes-langchain.lmChatGoogleGemini",
+      "typeVersion": 1,
+      "position": [
+        1100,
+        200
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// Parse AI JSON, merge with ad rows, output sheet rows + one Telegram message\nconst raw = String($input.first().json.text || $input.first().json.output || '');\nconst prev = $(\"Build AI prompt\").first().json;\nlet ai = { ads: [], brief: '' };\ntry { ai = JSON.parse(raw.replace(/```json|```/g, '').trim()); } catch (e) { ai.brief = raw.slice(0, 1200); ai.parse_error = true; }\nconst byId = Object.fromEntries((ai.ads || []).map(x => [String(x.ad_id), x]));\nconst rows = (prev.ads || []).map(a => { const x = byId[a.ad_id] || {}; return { week_of: a.week_of, page_name: a.page_name, ad_id: a.ad_id, days_running: a.days_running, format: x.format || a.format, hook: x.hook || '', angle: x.angle || '', offer: x.offer || '', headline: a.headline, ad_library_url: a.ad_library_url }; });\nconst top = rows.slice(0, 5).map(r => `- ${r.page_name} (${r.days_running}d, ${r.format}): ${r.hook}`).join('\\n');\nconst message = `Competitor ad spy, week of ${rows[0] ? rows[0].week_of : ''}\\n${rows.length} long-running ads found.\\n\\nTop hooks:\\n${top}\\n\\nBRIEF:\\n${ai.brief || '(no brief)'}`.slice(0, 4000);\nreturn rows.map((r, i) => ({ json: { ...r, _message: i === 0 ? message : '' } }));\n"
+      },
+      "id": "f75686a1-5198-4c69-8837-0b269b6c1b39",
+      "name": "Parse AI output",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1320,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "append",
+        "documentId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "={{ $('CONFIG').first().json.sheet_id }}"
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "name",
+          "value": "Ads"
+        },
+        "columns": {
+          "mappingMode": "autoMapInputData",
+          "value": {},
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "week_of",
+              "displayName": "week_of",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "page_name",
+              "displayName": "page_name",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "ad_id",
+              "displayName": "ad_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "days_running",
+              "displayName": "days_running",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "format",
+              "displayName": "format",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "hook",
+              "displayName": "hook",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "angle",
+              "displayName": "angle",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "offer",
+              "displayName": "offer",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "headline",
+              "displayName": "headline",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "ad_library_url",
+              "displayName": "ad_library_url",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "e3fdffe0-5c03-4f66-b753-cdac355d2761",
+      "name": "Append to Ads tab",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [
+        1540,
+        -100
+      ]
+    },
+    {
+      "parameters": {
+        "maxItems": 1
+      },
+      "id": "19af7218-c790-4250-b97d-d6894d1efc4c",
+      "name": "First item only",
+      "type": "n8n-nodes-base.limit",
+      "typeVersion": 1,
+      "position": [
+        1540,
+        100
+      ]
+    },
+    {
+      "parameters": {
+        "chatId": "={{ $('CONFIG').first().json.telegram_chat_id }}",
+        "text": "={{ $json._message }}",
+        "additionalFields": {
+          "appendAttribution": false
+        }
+      },
+      "id": "5c5e0ee1-8638-4ce9-b7d8-cd272f8f876b",
+      "name": "Telegram: send brief",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        1760,
+        100
+      ]
+    },
+    {
+      "parameters": {},
+      "id": "b7f9083a-5577-4e33-a50f-37a9f3ac42bb",
+      "name": "TEST: Run with sample data",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        0,
+        500
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// SAMPLE: fake config + fake payload. No API calls.\nconst cfg = {\n \"competitor_pages\": \"https://www.facebook.com/REPLACE_COMPETITOR_1, https://www.facebook.com/REPLACE_COMPETITOR_2\",\n \"country\": \"US\",\n \"min_days_running\": 30,\n \"max_ads_per_page\": 30,\n \"max_ads_for_brief\": 15,\n \"apify_actor\": \"curious_coder~facebook-ads-library-scraper\",\n \"sheet_id\": \"REPLACE_WITH_GOOGLE_SHEET_ID\",\n \"telegram_chat_id\": \"REPLACE_WITH_TELEGRAM_CHAT_ID\",\n \"brand_name\": \"My Brand\"\n};\nconst d = n => new Date(Date.now() - n*86400000).toISOString().slice(0,10);\nconst ads = [\n { ad_archive_id: '111', page_name: 'GlowSkin', start_date: d(64), is_active: true, url: 'https://www.facebook.com/ads/library/?id=111', snapshot: { display_format: 'VIDEO', title: 'My skin in 14 days', body: { text: 'I stopped wearing foundation after this. 14-day results or your money back.' }, cta_text: 'Shop Now' } },\n { ad_archive_id: '222', page_name: 'GlowSkin', start_date: d(5), is_active: true, snapshot: { display_format: 'IMAGE', title: 'New drop', body: { text: 'Just launched.' } } },\n { ad_archive_id: '333', page_name: 'PureBeauty', startDate: Math.floor((Date.now() - 41*86400000)/1000), snapshot: { display_format: 'CAROUSEL', cards: [{ title: 'Bundle & save 30%', body: 'Dermatologists hate how simple this routine is.', cta_text: 'Learn More' }] } },\n { ad_archive_id: '444', page_name: 'PureBeauty', snapshot: { body: { text: 'no date' } } }\n];\nreturn ads.map(a => ({ json: { ...a, cfg } }));\n"
+      },
+      "id": "4d58013b-8491-4fee-8b02-caa67a22859d",
+      "name": "SAMPLE data",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        220,
+        500
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const cfg = (() => { for (const n of ['CONFIG', 'SAMPLE data']) { try { const j = $(n).first().json; return j.cfg || j; } catch (e) {} } return {}; })();\n// Keep ads that have been running at least min_days_running. Handles several Apify output shapes.\nconst minDays = Number(cfg.min_days_running) || 30;\nconst now = Date.now();\nconst toMs = v => { if (v == null || v === '') return null; if (typeof v === 'number') return v < 1e12 ? v * 1000 : v; const t = Date.parse(v); return isNaN(t) ? null : t; };\nconst out = [];\nfor (const it of $input.all()) {\n  const a = it.json;\n  const snap = a.snapshot || {};\n  const card = (snap.cards && snap.cards[0]) || {};\n  const start = toMs(a.start_date ?? a.startDate ?? a.ad_delivery_start_time);\n  if (!start) continue;\n  const end = toMs(a.end_date ?? a.endDate ?? a.ad_delivery_stop_time);\n  const days = Math.floor(((a.is_active === false && end) ? end : now) - start) / 86400000;\n  if (days < minDays) continue;\n  const body = (snap.body && (snap.body.text || snap.body.markup && snap.body.markup.__html)) || card.body || a.ad_creative_body || a.body || '';\n  out.push({ json: {\n    week_of: new Date(now + 8*3600*1000).toISOString().slice(0,10),\n    page_name: a.page_name || snap.page_name || a.pageName || '',\n    ad_id: String(a.ad_archive_id || a.adArchiveID || a.id || ''),\n    days_running: Math.floor(days),\n    format: (snap.display_format || a.display_format || (snap.videos && snap.videos.length ? 'VIDEO' : 'IMAGE') || '').toString().toUpperCase(),\n    headline: snap.title || card.title || a.title || '',\n    body: String(body).slice(0, 1200),\n    cta: snap.cta_text || card.cta_text || a.cta_text || '',\n    landing_url: snap.link_url || card.link_url || a.link_url || '',\n    ad_library_url: a.url || (a.ad_archive_id ? 'https://www.facebook.com/ads/library/?id=' + a.ad_archive_id : '')\n  }});\n}\nout.sort((x, y) => y.json.days_running - x.json.days_running);\nreturn out;\n"
+      },
+      "id": "3a8fb576-14a1-4acf-ba04-065acfb860cb",
+      "name": "Filter (test)",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        440,
+        500
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const cfg = (() => { for (const n of ['CONFIG', 'SAMPLE data']) { try { const j = $(n).first().json; return j.cfg || j; } catch (e) {} } return {}; })();\n// Build ONE prompt for all long-running ads (cheaper than one AI call per ad)\nconst ads = $input.all().map(i => i.json).slice(0, Number(cfg.max_ads_for_brief) || 15);\nif (!ads.length) return [{ json: { prompt: '', ads: [], empty: true } }];\nconst list = ads.map((a, i) => `#${i+1} id=${a.ad_id} page=${a.page_name} days=${a.days_running} format=${a.format}\\nheadline: ${a.headline}\\nbody: ${a.body}\\ncta: ${a.cta}`).join('\\n\\n');\nconst prompt = `You are a senior DTC creative strategist. Below are competitor Meta ads that have run ${cfg.min_days_running}+ days (long-running ads are usually profitable).\nFor EACH ad, extract: hook (the first line or opening idea), angle (the core persuasion idea), offer (discount, bundle, guarantee, or \"none\"), format (video, image, carousel, UGC, etc.).\nThen write ONE creative brief for ${cfg.brand_name}: 3 ad concepts to test this week, each with hook, angle, format, and a 2-line script idea. Use only what you see in the ads. Do not invent results or numbers.\n\nReply with JSON only, no markdown fences, exactly this shape:\n{\"ads\":[{\"ad_id\":\"...\",\"hook\":\"...\",\"angle\":\"...\",\"offer\":\"...\",\"format\":\"...\"}],\"brief\":\"plain text brief, under 1200 characters\"}\n\nADS:\n${list}`;\nreturn [{ json: { prompt, ads } }];\n"
+      },
+      "id": "1e7b2023-a9a5-46e1-ade9-c8c8ef2be775",
+      "name": "Build AI prompt (test)",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        660,
+        500
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// SAMPLE: fake Gemini reply (no AI call)\nreturn [{ json: { text: '```json\\n' + JSON.stringify({ ads: [ { ad_id: '111', hook: 'I stopped wearing foundation after this', angle: 'Visible transformation, risk reversal', offer: '14-day money-back guarantee', format: 'UGC video' }, { ad_id: '333', hook: 'Dermatologists hate how simple this is', angle: 'Simplicity vs expert complexity', offer: 'Bundle 30% off', format: 'Carousel' } ], brief: 'Concept 1: UGC before/after with guarantee...' }) + '\\n```' } }];\n"
+      },
+      "id": "e9ec50f5-6327-459b-bf11-2600db7d996c",
+      "name": "SAMPLE AI reply",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        880,
+        500
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// Parse AI JSON, merge with ad rows, output sheet rows + one Telegram message\nconst raw = String($input.first().json.text || $input.first().json.output || '');\nconst prev = $(\"Build AI prompt (test)\").first().json;\nlet ai = { ads: [], brief: '' };\ntry { ai = JSON.parse(raw.replace(/```json|```/g, '').trim()); } catch (e) { ai.brief = raw.slice(0, 1200); ai.parse_error = true; }\nconst byId = Object.fromEntries((ai.ads || []).map(x => [String(x.ad_id), x]));\nconst rows = (prev.ads || []).map(a => { const x = byId[a.ad_id] || {}; return { week_of: a.week_of, page_name: a.page_name, ad_id: a.ad_id, days_running: a.days_running, format: x.format || a.format, hook: x.hook || '', angle: x.angle || '', offer: x.offer || '', headline: a.headline, ad_library_url: a.ad_library_url }; });\nconst top = rows.slice(0, 5).map(r => `- ${r.page_name} (${r.days_running}d, ${r.format}): ${r.hook}`).join('\\n');\nconst message = `Competitor ad spy, week of ${rows[0] ? rows[0].week_of : ''}\\n${rows.length} long-running ads found.\\n\\nTop hooks:\\n${top}\\n\\nBRIEF:\\n${ai.brief || '(no brief)'}`.slice(0, 4000);\nreturn rows.map((r, i) => ({ json: { ...r, _message: i === 0 ? message : '' } }));\n"
+      },
+      "id": "9177f3b4-9f4b-487c-a4d3-7ffb7e933afb",
+      "name": "Parse AI output (test)",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1100,
+        500
+      ]
+    },
+    {
+      "parameters": {
+        "content": "## Test path\nClick **Test workflow** on the lower trigger: fake Apify ads -> same filter + prompt + parse code, with a fake AI reply. No Apify, no AI, no Sheets, no Telegram.\nCheck: ads 111 and 333 kept (64d, 41d), 222 dropped (5d), 444 dropped (no date).",
+        "width": 1400,
+        "height": 320
+      },
+      "id": "57685757-c002-43c6-8ced-28a783c94a10",
+      "name": "Note",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -40,
+        420
+      ]
+    }
+  ],
+  "connections": {
+    "Schedule Trigger": {
+      "main": [
+        [
+          {
+            "node": "CONFIG",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "CONFIG": {
+      "main": [
+        [
+          {
+            "node": "Apify: scrape Ad Library",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Apify: scrape Ad Library": {
+      "main": [
+        [
+          {
+            "node": "Filter long-running ads",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Filter long-running ads": {
+      "main": [
+        [
+          {
+            "node": "Build AI prompt",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build AI prompt": {
+      "main": [
+        [
+          {
+            "node": "Gemini: extract + brief",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Gemini: extract + brief model": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "Gemini: extract + brief",
+            "type": "ai_languageModel",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Gemini: extract + brief": {
+      "main": [
+        [
+          {
+            "node": "Parse AI output",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Parse AI output": {
+      "main": [
+        [
+          {
+            "node": "Append to Ads tab",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "First item only",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "First item only": {
+      "main": [
+        [
+          {
+            "node": "Telegram: send brief",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "TEST: Run with sample data": {
+      "main": [
+        [
+          {
+            "node": "SAMPLE data",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "SAMPLE data": {
+      "main": [
+        [
+          {
+            "node": "Filter (test)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Filter (test)": {
+      "main": [
+        [
+          {
+            "node": "Build AI prompt (test)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build AI prompt (test)": {
+      "main": [
+        [
+          {
+            "node": "SAMPLE AI reply",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "SAMPLE AI reply": {
+      "main": [
+        [
+          {
+            "node": "Parse AI output (test)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "Asia/Manila",
+    "saveManualExecutions": true
+  }
+}

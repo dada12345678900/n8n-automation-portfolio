@@ -1,0 +1,940 @@
+{
+  "name": "video-to-shorts-approval",
+  "nodes": [
+    {
+      "parameters": {
+        "pollTimes": {
+          "item": [
+            {
+              "mode": "everyHour"
+            }
+          ]
+        },
+        "feedUrl": "https://www.youtube.com/feeds/videos.xml?channel_id=REPLACE_WITH_CHANNEL_ID"
+      },
+      "id": "499a984f-6b36-47d3-bb17-e657eddae084",
+      "name": "RSS: new YouTube video",
+      "type": "n8n-nodes-base.rssFeedReadTrigger",
+      "typeVersion": 1,
+      "position": [
+        0,
+        0
+      ],
+      "notes": "Put the same channel id here as in CONFIG (a trigger cannot read CONFIG)."
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "youtube_channel_id",
+              "name": "youtube_channel_id",
+              "value": "REPLACE_WITH_CHANNEL_ID",
+              "type": "string"
+            },
+            {
+              "id": "clip_api_base",
+              "name": "clip_api_base",
+              "value": "https://api.REPLACE-CLIPPING-SERVICE.com/v1",
+              "type": "string"
+            },
+            {
+              "id": "clip_create_path",
+              "name": "clip_create_path",
+              "value": "/projects",
+              "type": "string"
+            },
+            {
+              "id": "clip_status_path",
+              "name": "clip_status_path",
+              "value": "/projects/{id}",
+              "type": "string"
+            },
+            {
+              "id": "max_clips",
+              "name": "max_clips",
+              "value": 5,
+              "type": "number"
+            },
+            {
+              "id": "poll_minutes",
+              "name": "poll_minutes",
+              "value": 5,
+              "type": "number"
+            },
+            {
+              "id": "max_polls",
+              "name": "max_polls",
+              "value": 24,
+              "type": "number"
+            },
+            {
+              "id": "sheet_id",
+              "name": "sheet_id",
+              "value": "REPLACE_WITH_GOOGLE_SHEET_ID",
+              "type": "string"
+            },
+            {
+              "id": "telegram_chat_id",
+              "name": "telegram_chat_id",
+              "value": "REPLACE_WITH_TELEGRAM_CHAT_ID",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {},
+        "includeOtherFields": true
+      },
+      "id": "822574f6-5840-4d66-ab27-5848c79f7d6f",
+      "name": "CONFIG",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        220,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $json.clip_api_base }}{{ $json.clip_create_path }}",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ video_url: $json.link, max_clips: $json.max_clips }) }}",
+        "options": {}
+      },
+      "id": "d5aaf7b5-07db-4c1b-8f02-d66b96cfe739",
+      "name": "Start clip job",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        440,
+        0
+      ],
+      "notes": "PAID clipping API (Klap / OpenShorts / Vizard). Body fields are placeholders: match your provider docs."
+    },
+    {
+      "parameters": {
+        "amount": "={{ $('CONFIG').first().json.poll_minutes }}",
+        "unit": "minutes"
+      },
+      "id": "72b24df0-eaba-4275-8081-44ae3af92cde",
+      "name": "Wait poll interval",
+      "type": "n8n-nodes-base.wait",
+      "typeVersion": 1.1,
+      "position": [
+        660,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "url": "={{ $('CONFIG').first().json.clip_api_base }}{{ $('CONFIG').first().json.clip_status_path.replace('{id}', $('Start clip job').first().json.id || $('Start clip job').first().json.project_id) }}",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "options": {}
+      },
+      "id": "1ea774f7-31ae-4355-a1a1-14eecbc20f14",
+      "name": "Get clip job status",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        880,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const cfg = (() => { for (const n of ['CONFIG', 'SAMPLE data']) { try { const j = $(n).first().json; return j.cfg || j; } catch (e) {} } return {}; })();\n// Read clipping job status. Handles common shapes (status/state, clips/outputs/results).\n// Output: one item with state = ready | waiting | timeout | failed\nconst r = $input.first().json;\nconst job = (() => { for (const n of ['Start clip job', 'SAMPLE data']) { try { return $(n).first().json; } catch (e) {} } return {}; })();\nconst st = String(r.status || r.state || (r.data && r.data.status) || '').toLowerCase();\nconst clips = r.clips || r.outputs || r.results || (r.data && r.data.clips) || [];\nlet polls = 0; try { polls = $runIndex; } catch (e) {}\nlet state = 'waiting';\nif (['failed', 'error', 'cancelled'].includes(st)) state = 'failed';\nelse if (['done', 'ready', 'completed', 'succeeded', 'success', 'finished'].includes(st) && clips.length) state = 'ready';\nelse if (polls + 1 >= (Number(cfg.max_polls) || 24)) state = 'timeout';\nreturn [{ json: { state, status: st, polls: polls + 1, clips, job_id: job.id || job.project_id || r.id || '' } }];\n"
+      },
+      "id": "267d0c79-88f0-46bd-9e4a-903f25467292",
+      "name": "Check status",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1100,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "rules": {
+          "values": [
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "leftValue": "={{ $json.state }}",
+                    "rightValue": "ready",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "ready"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "leftValue": "={{ $json.state }}",
+                    "rightValue": "waiting",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "waiting"
+            }
+          ]
+        },
+        "options": {
+          "fallbackOutput": "extra",
+          "renameFallbackOutput": "timeout or failed"
+        }
+      },
+      "id": "6982abd6-f612-4e93-b2b4-e13d3ff12f37",
+      "name": "Route by state",
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3.2,
+      "position": [
+        1320,
+        0
+      ]
+    },
+    {
+      "parameters": {},
+      "id": "b8f3fed4-c4c6-4c40-84da-1b30eaed1ba6",
+      "name": "Stop: timed out or failed",
+      "type": "n8n-nodes-base.noOp",
+      "typeVersion": 1,
+      "position": [
+        1540,
+        200
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const cfg = (() => { for (const n of ['CONFIG', 'SAMPLE data']) { try { const j = $(n).first().json; return j.cfg || j; } catch (e) {} } return {}; })();\n// One item per clip (capped at max_clips), with the video info from the RSS item\nconst s = $input.first().json;\nconst v = (() => { for (const n of ['RSS: new YouTube video', 'SAMPLE data']) { try { return $(n).first().json; } catch (e) {} } return {}; })();\nreturn (s.clips || []).slice(0, Number(cfg.max_clips) || 5).map((c, i) => ({ json: {\n  clip_no: i + 1,\n  clip_id: String(c.id || c.clip_id || i + 1),\n  clip_url: c.url || c.video_url || c.download_url || c.preview_url || '',\n  transcript: String(c.transcript || c.text || c.description || '').slice(0, 1500),\n  clip_title_hint: c.title || c.name || '',\n  virality_score: c.score ?? c.virality_score ?? '',\n  source_title: v.title || '', source_url: v.link || v.url || ''\n}}));\n"
+      },
+      "id": "8be17132-1637-4a62-a506-31916786401b",
+      "name": "Split clips",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1540,
+        -150
+      ]
+    },
+    {
+      "parameters": {
+        "options": {}
+      },
+      "id": "bf955669-c441-4ff2-bb70-15076f1bb331",
+      "name": "Loop clips",
+      "type": "n8n-nodes-base.splitInBatches",
+      "typeVersion": 3,
+      "position": [
+        1760,
+        -150
+      ]
+    },
+    {
+      "parameters": {},
+      "id": "732c1677-0ae9-4a67-a7f8-460c16ba9770",
+      "name": "Done",
+      "type": "n8n-nodes-base.noOp",
+      "typeVersion": 1,
+      "position": [
+        1980,
+        -300
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "sendAndWait",
+        "chatId": "={{ $('CONFIG').first().json.telegram_chat_id }}",
+        "message": "=Clip {{ $json.clip_no }} from: {{ $json.source_title }}\nScore: {{ $json.virality_score }}\n{{ $json.clip_url }}\n\nApprove this clip?",
+        "approvalOptions": {
+          "values": {
+            "approvalType": "double",
+            "approveLabel": "Approve",
+            "disapproveLabel": "Reject"
+          }
+        },
+        "options": {}
+      },
+      "id": "714fd475-57af-4f17-826b-9088d1e9f846",
+      "name": "Telegram: approve clip?",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        1980,
+        -100
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "c5",
+              "leftValue": "={{ $json.data.approved }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "a99f32b9-5a35-4332-ba5e-1d3d33954372",
+      "name": "Approved?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        2200,
+        -100
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const c = $('Loop clips').first().json;\n// Build title + caption prompt for one approved clip\nconst prompt = `Write a short-form video title, caption and hashtags for this clip (YouTube Shorts / TikTok / Reels). US English. Every field under 100 characters.\nSource video: ${c.source_title}\nClip transcript: ${c.transcript || c.clip_title_hint || '(none)'}\nReply with JSON only, no markdown: {\"title\":\"...\",\"caption\":\"...\",\"hashtags\":\"#tag1 #tag2 #tag3\"}`;\nreturn [{ json: { ...c, prompt } }];\n"
+      },
+      "id": "c6388aa8-d943-41eb-81a9-115a07b75275",
+      "name": "Build AI prompt",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2420,
+        -200
+      ]
+    },
+    {
+      "parameters": {
+        "promptType": "define",
+        "text": "={{ $json.prompt }}"
+      },
+      "id": "d91ab286-8fd8-4c93-95aa-38b7b778579f",
+      "name": "Gemini: title + caption",
+      "type": "@n8n/n8n-nodes-langchain.chainLlm",
+      "typeVersion": 1.5,
+      "position": [
+        2640,
+        -200
+      ]
+    },
+    {
+      "parameters": {
+        "modelName": "models/gemini-2.0-flash",
+        "options": {
+          "temperature": 0.7
+        }
+      },
+      "id": "3123d08b-97d1-454f-89ab-4357cdd01561",
+      "name": "Gemini: title + caption model",
+      "type": "@n8n/n8n-nodes-langchain.lmChatGoogleGemini",
+      "typeVersion": 1,
+      "position": [
+        2640,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// Parse AI copy and hard-cap each field below 100 characters\nconst raw = String($input.first().json.text || $input.first().json.output || '');\nconst c = $(\"Build AI prompt\").first().json;\nlet a = {};\ntry { a = JSON.parse(raw.replace(/```json|```/g, '').trim()); } catch (e) { a = { title: raw.split('\\n')[0] }; }\nconst cap = s => { s = String(s || '').replace(/\\s+/g, ' ').trim(); if (s.length < 100) return s; const cut = s.slice(0, 99); const sp = cut.lastIndexOf(' '); return (sp > 60 ? cut.slice(0, sp) : cut).trim(); };\nconst tags = cap(String(a.hashtags || '').split(/\\s+/).filter(t => t).map(t => t.startsWith('#') ? t : '#' + t).join(' '));\nreturn [{ json: {\n  logged_manila: new Date(Date.now() + 8*3600*1000).toISOString().replace('T', ' ').slice(0, 16),\n  source_title: c.source_title, source_url: c.source_url, clip_no: c.clip_no, clip_id: c.clip_id, clip_url: c.clip_url,\n  title: cap(a.title), caption: cap(a.caption), hashtags: tags, status: 'approved - not posted'\n}}];\n"
+      },
+      "id": "e5ffd329-1cb7-4116-ad10-e6c4545ef221",
+      "name": "Parse + cap 100 chars",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2860,
+        -200
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "append",
+        "documentId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "={{ $('CONFIG').first().json.sheet_id }}"
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "name",
+          "value": "Clips"
+        },
+        "columns": {
+          "mappingMode": "autoMapInputData",
+          "value": {},
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "logged_manila",
+              "displayName": "logged_manila",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "source_title",
+              "displayName": "source_title",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "source_url",
+              "displayName": "source_url",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "clip_no",
+              "displayName": "clip_no",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "clip_id",
+              "displayName": "clip_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "clip_url",
+              "displayName": "clip_url",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "title",
+              "displayName": "title",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "caption",
+              "displayName": "caption",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "hashtags",
+              "displayName": "hashtags",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "status",
+              "displayName": "status",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "34ba4d46-c6db-4be8-951c-53327863f786",
+      "name": "Append to Clips tab",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [
+        3080,
+        -200
+      ]
+    },
+    {
+      "parameters": {},
+      "id": "d530e244-70c1-43a9-8b91-395581b38c7e",
+      "name": "TEST: Run with sample data",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        0,
+        600
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// SAMPLE: fake config + fake payload. No API calls.\nconst cfg = {\n \"youtube_channel_id\": \"REPLACE_WITH_CHANNEL_ID\",\n \"clip_api_base\": \"https://api.REPLACE-CLIPPING-SERVICE.com/v1\",\n \"clip_create_path\": \"/projects\",\n \"clip_status_path\": \"/projects/{id}\",\n \"max_clips\": 5,\n \"poll_minutes\": 5,\n \"max_polls\": 24,\n \"sheet_id\": \"REPLACE_WITH_GOOGLE_SHEET_ID\",\n \"telegram_chat_id\": \"REPLACE_WITH_TELEGRAM_CHAT_ID\"\n};\nreturn [{ json: { id: 'job_77', title: 'How I Scaled My Store to $50k/mo', link: 'https://www.youtube.com/watch?v=SAMPLE', cfg } }];\n"
+      },
+      "id": "b7116010-f5c2-4c66-b2eb-f165db228c76",
+      "name": "SAMPLE data",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        220,
+        600
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// SAMPLE: clipping API says the job is done\nreturn [{ json: { id: 'job_77', status: 'completed', clips: [\n  { id: 'c1', url: 'https://example.com/c1.mp4', transcript: 'The one ad angle that doubled our ROAS was showing the problem first.', score: 91 },\n  { id: 'c2', url: 'https://example.com/c2.mp4', transcript: 'Stop testing 20 creatives a week. Test 3 and give them budget.', score: 84 } ] } }];\n"
+      },
+      "id": "5520a3ad-f4c1-4297-ae97-3f084cfcea64",
+      "name": "SAMPLE status reply",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        440,
+        600
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const cfg = (() => { for (const n of ['CONFIG', 'SAMPLE data']) { try { const j = $(n).first().json; return j.cfg || j; } catch (e) {} } return {}; })();\n// Read clipping job status. Handles common shapes (status/state, clips/outputs/results).\n// Output: one item with state = ready | waiting | timeout | failed\nconst r = $input.first().json;\nconst job = (() => { for (const n of ['Start clip job', 'SAMPLE data']) { try { return $(n).first().json; } catch (e) {} } return {}; })();\nconst st = String(r.status || r.state || (r.data && r.data.status) || '').toLowerCase();\nconst clips = r.clips || r.outputs || r.results || (r.data && r.data.clips) || [];\nlet polls = 0; try { polls = $runIndex; } catch (e) {}\nlet state = 'waiting';\nif (['failed', 'error', 'cancelled'].includes(st)) state = 'failed';\nelse if (['done', 'ready', 'completed', 'succeeded', 'success', 'finished'].includes(st) && clips.length) state = 'ready';\nelse if (polls + 1 >= (Number(cfg.max_polls) || 24)) state = 'timeout';\nreturn [{ json: { state, status: st, polls: polls + 1, clips, job_id: job.id || job.project_id || r.id || '' } }];\n"
+      },
+      "id": "0610db35-d017-4dac-a41c-a6eb7251503f",
+      "name": "Check status (test)",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        660,
+        600
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const cfg = (() => { for (const n of ['CONFIG', 'SAMPLE data']) { try { const j = $(n).first().json; return j.cfg || j; } catch (e) {} } return {}; })();\n// One item per clip (capped at max_clips), with the video info from the RSS item\nconst s = $input.first().json;\nconst v = (() => { for (const n of ['RSS: new YouTube video', 'SAMPLE data']) { try { return $(n).first().json; } catch (e) {} } return {}; })();\nreturn (s.clips || []).slice(0, Number(cfg.max_clips) || 5).map((c, i) => ({ json: {\n  clip_no: i + 1,\n  clip_id: String(c.id || c.clip_id || i + 1),\n  clip_url: c.url || c.video_url || c.download_url || c.preview_url || '',\n  transcript: String(c.transcript || c.text || c.description || '').slice(0, 1500),\n  clip_title_hint: c.title || c.name || '',\n  virality_score: c.score ?? c.virality_score ?? '',\n  source_title: v.title || '', source_url: v.link || v.url || ''\n}}));\n"
+      },
+      "id": "78aa213e-680a-4697-8485-50dae1ec6bb5",
+      "name": "Split clips (test)",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        880,
+        600
+      ]
+    },
+    {
+      "parameters": {
+        "maxItems": 1
+      },
+      "id": "287f5b3c-ce9b-4cf4-948d-d2c4bd4e5f4f",
+      "name": "First clip only",
+      "type": "n8n-nodes-base.limit",
+      "typeVersion": 1,
+      "position": [
+        1100,
+        600
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// Build title + caption prompt for one approved clip\nconst c = $input.first().json;\nconst prompt = `Write a short-form video title, caption and hashtags for this clip (YouTube Shorts / TikTok / Reels). US English. Every field under 100 characters.\nSource video: ${c.source_title}\nClip transcript: ${c.transcript || c.clip_title_hint || '(none)'}\nReply with JSON only, no markdown: {\"title\":\"...\",\"caption\":\"...\",\"hashtags\":\"#tag1 #tag2 #tag3\"}`;\nreturn [{ json: { ...c, prompt } }];\n"
+      },
+      "id": "4b374390-31cd-4185-b215-bb61c2c0ba05",
+      "name": "Build AI prompt (test)",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1320,
+        600
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// SAMPLE: fake Gemini reply (no AI call). Caption is deliberately too long to test the cap.\nreturn [{ json: { text: JSON.stringify({ title: 'The ad angle that doubled our ROAS', caption: 'Show the problem first and watch what happens to your numbers. This one change took our store from break-even to profitable in two weeks flat.', hashtags: 'ecommerce facebookads #roas' }) } }];\n"
+      },
+      "id": "d9bb939b-1014-4676-8cd0-b67f9225d4b9",
+      "name": "SAMPLE AI reply",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1540,
+        600
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// Parse AI copy and hard-cap each field below 100 characters\nconst raw = String($input.first().json.text || $input.first().json.output || '');\nconst c = $(\"Build AI prompt (test)\").first().json;\nlet a = {};\ntry { a = JSON.parse(raw.replace(/```json|```/g, '').trim()); } catch (e) { a = { title: raw.split('\\n')[0] }; }\nconst cap = s => { s = String(s || '').replace(/\\s+/g, ' ').trim(); if (s.length < 100) return s; const cut = s.slice(0, 99); const sp = cut.lastIndexOf(' '); return (sp > 60 ? cut.slice(0, sp) : cut).trim(); };\nconst tags = cap(String(a.hashtags || '').split(/\\s+/).filter(t => t).map(t => t.startsWith('#') ? t : '#' + t).join(' '));\nreturn [{ json: {\n  logged_manila: new Date(Date.now() + 8*3600*1000).toISOString().replace('T', ' ').slice(0, 16),\n  source_title: c.source_title, source_url: c.source_url, clip_no: c.clip_no, clip_id: c.clip_id, clip_url: c.clip_url,\n  title: cap(a.title), caption: cap(a.caption), hashtags: tags, status: 'approved - not posted'\n}}];\n"
+      },
+      "id": "11e8b31a-25f5-4a18-ae4e-c999c6ac6764",
+      "name": "Parse + cap (test)",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1760,
+        600
+      ]
+    },
+    {
+      "parameters": {
+        "content": "## Test path\nFake RSS item + fake \"completed\" clip job -> status check (expect state=ready) -> split (2 clips) -> prompt -> fake AI reply -> parse. Expect every field under 100 chars.\nSkips the Telegram approval. No clipping API, AI, Sheets or Telegram calls.\n\n**No posting or upload node exists in this workflow by design.**",
+        "width": 2000,
+        "height": 320
+      },
+      "id": "e3c7667d-4e46-4270-9059-d43935932af7",
+      "name": "Note",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -40,
+        520
+      ]
+    }
+  ],
+  "connections": {
+    "RSS: new YouTube video": {
+      "main": [
+        [
+          {
+            "node": "CONFIG",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "CONFIG": {
+      "main": [
+        [
+          {
+            "node": "Start clip job",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Start clip job": {
+      "main": [
+        [
+          {
+            "node": "Wait poll interval",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Wait poll interval": {
+      "main": [
+        [
+          {
+            "node": "Get clip job status",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get clip job status": {
+      "main": [
+        [
+          {
+            "node": "Check status",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Check status": {
+      "main": [
+        [
+          {
+            "node": "Route by state",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Route by state": {
+      "main": [
+        [
+          {
+            "node": "Split clips",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Wait poll interval",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Stop: timed out or failed",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Split clips": {
+      "main": [
+        [
+          {
+            "node": "Loop clips",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Loop clips": {
+      "main": [
+        [
+          {
+            "node": "Done",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Telegram: approve clip?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Telegram: approve clip?": {
+      "main": [
+        [
+          {
+            "node": "Approved?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Approved?": {
+      "main": [
+        [
+          {
+            "node": "Build AI prompt",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Loop clips",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build AI prompt": {
+      "main": [
+        [
+          {
+            "node": "Gemini: title + caption",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Gemini: title + caption model": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "Gemini: title + caption",
+            "type": "ai_languageModel",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Gemini: title + caption": {
+      "main": [
+        [
+          {
+            "node": "Parse + cap 100 chars",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Parse + cap 100 chars": {
+      "main": [
+        [
+          {
+            "node": "Append to Clips tab",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Append to Clips tab": {
+      "main": [
+        [
+          {
+            "node": "Loop clips",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "TEST: Run with sample data": {
+      "main": [
+        [
+          {
+            "node": "SAMPLE data",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "SAMPLE data": {
+      "main": [
+        [
+          {
+            "node": "SAMPLE status reply",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "SAMPLE status reply": {
+      "main": [
+        [
+          {
+            "node": "Check status (test)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Check status (test)": {
+      "main": [
+        [
+          {
+            "node": "Split clips (test)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Split clips (test)": {
+      "main": [
+        [
+          {
+            "node": "First clip only",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "First clip only": {
+      "main": [
+        [
+          {
+            "node": "Build AI prompt (test)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build AI prompt (test)": {
+      "main": [
+        [
+          {
+            "node": "SAMPLE AI reply",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "SAMPLE AI reply": {
+      "main": [
+        [
+          {
+            "node": "Parse + cap (test)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "Asia/Manila",
+    "saveManualExecutions": true
+  }
+}

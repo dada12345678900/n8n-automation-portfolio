@@ -1,0 +1,621 @@
+{
+  "name": "lead-ads-instant-followup",
+  "nodes": [
+    {
+      "parameters": {
+        "page": {
+          "__rl": true,
+          "mode": "id",
+          "value": "REPLACE_WITH_PAGE_ID"
+        },
+        "form": {
+          "__rl": true,
+          "mode": "id",
+          "value": "REPLACE_WITH_FORM_ID"
+        },
+        "options": {}
+      },
+      "id": "d9cc53d5-ae5b-4ec4-9c3b-0a6b3f3ec720",
+      "name": "Facebook Lead Ads Trigger",
+      "type": "n8n-nodes-base.facebookLeadAdsTrigger",
+      "typeVersion": 1,
+      "position": [
+        0,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "business_name",
+              "name": "business_name",
+              "value": "My Business",
+              "type": "string"
+            },
+            {
+              "id": "offer_name",
+              "name": "offer_name",
+              "value": "Free consultation",
+              "type": "string"
+            },
+            {
+              "id": "booking_link",
+              "name": "booking_link",
+              "value": "https://calendly.com/REPLACE",
+              "type": "string"
+            },
+            {
+              "id": "ideal_customer",
+              "name": "ideal_customer",
+              "value": "US small e-commerce brands spending $5k+/month on ads",
+              "type": "string"
+            },
+            {
+              "id": "from_name",
+              "name": "from_name",
+              "value": "Daryll",
+              "type": "string"
+            },
+            {
+              "id": "sheet_id",
+              "name": "sheet_id",
+              "value": "REPLACE_WITH_GOOGLE_SHEET_ID",
+              "type": "string"
+            },
+            {
+              "id": "telegram_chat_id",
+              "name": "telegram_chat_id",
+              "value": "REPLACE_WITH_TELEGRAM_CHAT_ID",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {},
+        "includeOtherFields": true
+      },
+      "id": "026d7d76-cd54-43c9-86bd-bdf54b085da6",
+      "name": "CONFIG",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        220,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const cfg = (() => { for (const n of ['CONFIG', 'SAMPLE data']) { try { const j = $(n).first().json; return j.cfg || j; } catch (e) {} } return {}; })();\n// Normalize a Facebook lead into flat fields (handles field_data array or flat object)\nconst j = $input.first().json;\nconst src = j.data && typeof j.data === 'object' && !Array.isArray(j.data) ? j.data : j;\nconst f = {};\nfor (const fd of (src.field_data || j.field_data || [])) f[String(fd.name).toLowerCase()] = Array.isArray(fd.values) ? fd.values.join(', ') : fd.values;\nfor (const [k, v] of Object.entries(src)) if (typeof v !== 'object') f[String(k).toLowerCase()] = f[String(k).toLowerCase()] ?? v;\nconst pick = (...keys) => { for (const k of keys) if (f[k]) return String(f[k]).trim(); return ''; };\nconst full = pick('full_name', 'name') || [pick('first_name'), pick('last_name')].filter(Boolean).join(' ');\nconst known = new Set(['full_name','name','first_name','last_name','email','phone_number','phone','id','created_time','ad_id','ad_name','form_id','form_name','page_id','adset_id','campaign_id','campaign_name','is_organic','platform']);\nconst answers = Object.entries(f).filter(([k]) => !known.has(k)).map(([k, v]) => `${k}: ${v}`).join(' | ');\nconst created = new Date(src.created_time || j.created_time || Date.now());\nreturn [{ json: {\n  lead_id: String(src.id || j.id || ''),\n  received_manila: new Date(created.getTime() + 8*3600*1000).toISOString().replace('T', ' ').slice(0, 16),\n  name: full, first_name: (pick('first_name') || full.split(' ')[0] || 'there'),\n  email: pick('email').toLowerCase(), phone: pick('phone_number', 'phone'),\n  form: pick('form_name') || String(src.form_id || j.form_id || ''), ad: pick('ad_name') || String(src.ad_id || j.ad_id || ''),\n  answers\n}}];\n"
+      },
+      "id": "48191ee4-51f4-4a9d-8d17-8578f532e663",
+      "name": "Normalize lead",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        440,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const cfg = (() => { for (const n of ['CONFIG', 'SAMPLE data']) { try { const j = $(n).first().json; return j.cfg || j; } catch (e) {} } return {}; })();\n// Build the scoring prompt\nconst l = $input.first().json;\nconst prompt = `You qualify inbound leads for ${cfg.business_name}. Offer: ${cfg.offer_name}. Ideal customer: ${cfg.ideal_customer}.\nScore this lead as hot, warm or cold. hot = clear fit and buying intent; warm = possible fit, needs nurturing; cold = poor fit, spam, or fake details.\nUse only the info below. Reply with JSON only, no markdown: {\"score\":\"hot|warm|cold\",\"reason\":\"one short sentence\"}\n\nLead: name=${l.name}; email=${l.email}; phone=${l.phone}; form=${l.form}; answers=${l.answers || '(none)'}`;\nreturn [{ json: { ...l, prompt } }];\n"
+      },
+      "id": "19259e5d-8c16-431c-ba48-1fd131f82897",
+      "name": "Build AI prompt",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        660,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "promptType": "define",
+        "text": "={{ $json.prompt }}"
+      },
+      "id": "31cfec19-283b-4c92-9886-237e32758120",
+      "name": "Gemini: score lead",
+      "type": "@n8n/n8n-nodes-langchain.chainLlm",
+      "typeVersion": 1.5,
+      "position": [
+        880,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "modelName": "models/gemini-2.0-flash",
+        "options": {
+          "temperature": 0.1
+        }
+      },
+      "id": "5c5f140d-5416-4305-8496-bd40da08ae0d",
+      "name": "Gemini: score lead model",
+      "type": "@n8n/n8n-nodes-langchain.lmChatGoogleGemini",
+      "typeVersion": 1,
+      "position": [
+        880,
+        200
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const cfg = (() => { for (const n of ['CONFIG', 'SAMPLE data']) { try { const j = $(n).first().json; return j.cfg || j; } catch (e) {} } return {}; })();\n// Parse AI score (falls back to warm), build the sheet row + reply email + alert\nconst raw = String($input.first().json.text || $input.first().json.output || '');\nconst l = $(\"Build AI prompt\").first().json;\nlet s = {};\ntry { s = JSON.parse(raw.replace(/```json|```/g, '').trim()); } catch (e) { const m = raw.match(/\\b(hot|warm|cold)\\b/i); s = { score: m ? m[1] : 'warm', reason: 'AI reply not JSON: ' + raw.slice(0, 80) }; }\nconst score = ['hot', 'warm', 'cold'].includes(String(s.score).toLowerCase()) ? String(s.score).toLowerCase() : 'warm';\nconst { prompt, ...lead } = l;\nreturn [{ json: { ...lead, score, reason: s.reason || '',\n  email_subject: `Thanks ${l.first_name}, here's your next step`,\n  email_html: `<p>Hi ${l.first_name},</p><p>Thanks for your interest in our ${cfg.offer_name}. You can pick a time that suits you here: <a href=\"${cfg.booking_link}\">${cfg.booking_link}</a></p><p>Talk soon,<br>${cfg.from_name}<br>${cfg.business_name}</p>`,\n  _alert: `HOT lead: ${l.name}\\n${l.email} ${l.phone}\\n${s.reason || ''}\\n${l.answers}`\n}}];\n"
+      },
+      "id": "17777b88-2822-465b-9155-7d280bdbd7e7",
+      "name": "Parse score",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1100,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "append",
+        "documentId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "={{ $('CONFIG').first().json.sheet_id }}"
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "name",
+          "value": "Leads"
+        },
+        "columns": {
+          "mappingMode": "autoMapInputData",
+          "value": {},
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "received_manila",
+              "displayName": "received_manila",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "lead_id",
+              "displayName": "lead_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "name",
+              "displayName": "name",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "email",
+              "displayName": "email",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "phone",
+              "displayName": "phone",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "form",
+              "displayName": "form",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "ad",
+              "displayName": "ad",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "answers",
+              "displayName": "answers",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "score",
+              "displayName": "score",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "reason",
+              "displayName": "reason",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "98f8c773-7ab3-4997-95fa-686a0305bf7d",
+      "name": "Append to Leads tab",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [
+        1320,
+        -150
+      ]
+    },
+    {
+      "parameters": {
+        "sendTo": "={{ $json.email }}",
+        "subject": "={{ $json.email_subject }}",
+        "message": "={{ $json.email_html }}",
+        "options": {
+          "appendAttribution": false
+        }
+      },
+      "id": "aa473237-05aa-43f7-af3e-6efd95851991",
+      "name": "Gmail: instant reply",
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.1,
+      "position": [
+        1320,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "c4",
+              "leftValue": "={{ $json.score }}",
+              "rightValue": "hot",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "12a5b4fe-3b45-4246-a420-77fc3aae2fb6",
+      "name": "Is hot?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        1320,
+        150
+      ]
+    },
+    {
+      "parameters": {
+        "chatId": "={{ $('CONFIG').first().json.telegram_chat_id }}",
+        "text": "={{ $json._alert }}",
+        "additionalFields": {
+          "appendAttribution": false
+        }
+      },
+      "id": "06767c7e-a26a-4de1-8687-d0fba9c0e5c1",
+      "name": "Telegram: hot lead alert",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        1540,
+        150
+      ]
+    },
+    {
+      "parameters": {
+        "toWhatsapp": true,
+        "from": "REPLACE_TWILIO_WHATSAPP_NUMBER",
+        "to": "={{ $json.phone }}",
+        "message": "=Hi {{ $json.first_name }}, thanks for reaching out! Book here: {{ $('CONFIG').first().json.booking_link }}"
+      },
+      "id": "5ef5bd41-475f-4803-987c-243857bd6ea3",
+      "name": "Twilio WhatsApp (optional, disabled)",
+      "type": "n8n-nodes-base.twilio",
+      "typeVersion": 1,
+      "position": [
+        1320,
+        300
+      ],
+      "disabled": true,
+      "notes": "PAID (Twilio). Disabled."
+    },
+    {
+      "parameters": {},
+      "id": "2b05b7e5-0e43-45c5-8ce2-f35742975321",
+      "name": "TEST: Run with sample data",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        0,
+        600
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// SAMPLE: fake config + fake payload. No API calls.\nconst cfg = {\n \"business_name\": \"My Business\",\n \"offer_name\": \"Free consultation\",\n \"booking_link\": \"https://calendly.com/REPLACE\",\n \"ideal_customer\": \"US small e-commerce brands spending $5k+/month on ads\",\n \"from_name\": \"Daryll\",\n \"sheet_id\": \"REPLACE_WITH_GOOGLE_SHEET_ID\",\n \"telegram_chat_id\": \"REPLACE_WITH_TELEGRAM_CHAT_ID\"\n};\nreturn [{ json: { id: 'L123', created_time: new Date().toISOString(), form_id: 'F9', field_data: [\n  { name: 'full_name', values: ['Sarah Cole'] }, { name: 'email', values: ['Sarah@Example.com'] }, { name: 'phone_number', values: ['+15551234567'] },\n  { name: 'monthly_ad_spend', values: ['$10k-$20k'] }, { name: 'when_to_start', values: ['This month'] } ], cfg } }];\n"
+      },
+      "id": "8efdfca3-b60d-4540-be10-ba2a67517a54",
+      "name": "SAMPLE data",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        220,
+        600
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const cfg = (() => { for (const n of ['CONFIG', 'SAMPLE data']) { try { const j = $(n).first().json; return j.cfg || j; } catch (e) {} } return {}; })();\n// Normalize a Facebook lead into flat fields (handles field_data array or flat object)\nconst j = $input.first().json;\nconst src = j.data && typeof j.data === 'object' && !Array.isArray(j.data) ? j.data : j;\nconst f = {};\nfor (const fd of (src.field_data || j.field_data || [])) f[String(fd.name).toLowerCase()] = Array.isArray(fd.values) ? fd.values.join(', ') : fd.values;\nfor (const [k, v] of Object.entries(src)) if (typeof v !== 'object') f[String(k).toLowerCase()] = f[String(k).toLowerCase()] ?? v;\nconst pick = (...keys) => { for (const k of keys) if (f[k]) return String(f[k]).trim(); return ''; };\nconst full = pick('full_name', 'name') || [pick('first_name'), pick('last_name')].filter(Boolean).join(' ');\nconst known = new Set(['full_name','name','first_name','last_name','email','phone_number','phone','id','created_time','ad_id','ad_name','form_id','form_name','page_id','adset_id','campaign_id','campaign_name','is_organic','platform']);\nconst answers = Object.entries(f).filter(([k]) => !known.has(k)).map(([k, v]) => `${k}: ${v}`).join(' | ');\nconst created = new Date(src.created_time || j.created_time || Date.now());\nreturn [{ json: {\n  lead_id: String(src.id || j.id || ''),\n  received_manila: new Date(created.getTime() + 8*3600*1000).toISOString().replace('T', ' ').slice(0, 16),\n  name: full, first_name: (pick('first_name') || full.split(' ')[0] || 'there'),\n  email: pick('email').toLowerCase(), phone: pick('phone_number', 'phone'),\n  form: pick('form_name') || String(src.form_id || j.form_id || ''), ad: pick('ad_name') || String(src.ad_id || j.ad_id || ''),\n  answers\n}}];\n"
+      },
+      "id": "eb0ff7e4-331b-4532-9b83-def76b6a5aac",
+      "name": "Normalize lead (test)",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        440,
+        600
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const cfg = (() => { for (const n of ['CONFIG', 'SAMPLE data']) { try { const j = $(n).first().json; return j.cfg || j; } catch (e) {} } return {}; })();\n// Build the scoring prompt\nconst l = $input.first().json;\nconst prompt = `You qualify inbound leads for ${cfg.business_name}. Offer: ${cfg.offer_name}. Ideal customer: ${cfg.ideal_customer}.\nScore this lead as hot, warm or cold. hot = clear fit and buying intent; warm = possible fit, needs nurturing; cold = poor fit, spam, or fake details.\nUse only the info below. Reply with JSON only, no markdown: {\"score\":\"hot|warm|cold\",\"reason\":\"one short sentence\"}\n\nLead: name=${l.name}; email=${l.email}; phone=${l.phone}; form=${l.form}; answers=${l.answers || '(none)'}`;\nreturn [{ json: { ...l, prompt } }];\n"
+      },
+      "id": "3c9cb6e4-3504-4dbe-9549-cb8b52de005a",
+      "name": "Build AI prompt (test)",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        660,
+        600
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// SAMPLE: fake Gemini reply (no AI call)\nreturn [{ json: { text: '{\"score\":\"hot\",\"reason\":\"Spends $10k+/month and wants to start this month.\"}' } }];\n"
+      },
+      "id": "58c0f130-3776-48a2-8d2c-aff4f43964fd",
+      "name": "SAMPLE AI reply",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        880,
+        600
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const cfg = (() => { for (const n of ['CONFIG', 'SAMPLE data']) { try { const j = $(n).first().json; return j.cfg || j; } catch (e) {} } return {}; })();\n// Parse AI score (falls back to warm), build the sheet row + reply email + alert\nconst raw = String($input.first().json.text || $input.first().json.output || '');\nconst l = $(\"Build AI prompt (test)\").first().json;\nlet s = {};\ntry { s = JSON.parse(raw.replace(/```json|```/g, '').trim()); } catch (e) { const m = raw.match(/\\b(hot|warm|cold)\\b/i); s = { score: m ? m[1] : 'warm', reason: 'AI reply not JSON: ' + raw.slice(0, 80) }; }\nconst score = ['hot', 'warm', 'cold'].includes(String(s.score).toLowerCase()) ? String(s.score).toLowerCase() : 'warm';\nconst { prompt, ...lead } = l;\nreturn [{ json: { ...lead, score, reason: s.reason || '',\n  email_subject: `Thanks ${l.first_name}, here's your next step`,\n  email_html: `<p>Hi ${l.first_name},</p><p>Thanks for your interest in our ${cfg.offer_name}. You can pick a time that suits you here: <a href=\"${cfg.booking_link}\">${cfg.booking_link}</a></p><p>Talk soon,<br>${cfg.from_name}<br>${cfg.business_name}</p>`,\n  _alert: `HOT lead: ${l.name}\\n${l.email} ${l.phone}\\n${s.reason || ''}\\n${l.answers}`\n}}];\n"
+      },
+      "id": "20fa65a5-077c-496a-939a-349ca2ec2548",
+      "name": "Parse score (test)",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1100,
+        600
+      ]
+    },
+    {
+      "parameters": {
+        "content": "## Test path\nFake lead (field_data shape) -> normalize -> prompt -> fake AI reply -> parse. Expect score=hot, email lower-cased, reply email HTML.\nNo AI, Sheets, Gmail or Telegram calls.",
+        "width": 1300,
+        "height": 300
+      },
+      "id": "3f772221-03f4-4576-8c77-203e777e02e0",
+      "name": "Note",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -40,
+        520
+      ]
+    }
+  ],
+  "connections": {
+    "Facebook Lead Ads Trigger": {
+      "main": [
+        [
+          {
+            "node": "CONFIG",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "CONFIG": {
+      "main": [
+        [
+          {
+            "node": "Normalize lead",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Normalize lead": {
+      "main": [
+        [
+          {
+            "node": "Build AI prompt",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build AI prompt": {
+      "main": [
+        [
+          {
+            "node": "Gemini: score lead",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Gemini: score lead model": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "Gemini: score lead",
+            "type": "ai_languageModel",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Gemini: score lead": {
+      "main": [
+        [
+          {
+            "node": "Parse score",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Parse score": {
+      "main": [
+        [
+          {
+            "node": "Append to Leads tab",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Gmail: instant reply",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Is hot?",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Twilio WhatsApp (optional, disabled)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Is hot?": {
+      "main": [
+        [
+          {
+            "node": "Telegram: hot lead alert",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "TEST: Run with sample data": {
+      "main": [
+        [
+          {
+            "node": "SAMPLE data",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "SAMPLE data": {
+      "main": [
+        [
+          {
+            "node": "Normalize lead (test)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Normalize lead (test)": {
+      "main": [
+        [
+          {
+            "node": "Build AI prompt (test)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build AI prompt (test)": {
+      "main": [
+        [
+          {
+            "node": "SAMPLE AI reply",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "SAMPLE AI reply": {
+      "main": [
+        [
+          {
+            "node": "Parse score (test)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "Asia/Manila",
+    "saveManualExecutions": true
+  }
+}

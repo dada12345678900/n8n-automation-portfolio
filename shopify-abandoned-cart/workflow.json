@@ -1,0 +1,758 @@
+{
+  "name": "shopify-abandoned-cart-and-orders",
+  "nodes": [
+    {
+      "parameters": {
+        "topic": "checkouts/create",
+        "authentication": "accessToken"
+      },
+      "id": "9c7db8eb-ae93-488d-81ce-26b2142ecb85",
+      "name": "Shopify: checkout created",
+      "type": "n8n-nodes-base.shopifyTrigger",
+      "typeVersion": 1,
+      "position": [
+        0,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "topic": "orders/create",
+        "authentication": "accessToken"
+      },
+      "id": "bf289971-aed2-4c5a-ae01-e63edda5c2e7",
+      "name": "Shopify: order created",
+      "type": "n8n-nodes-base.shopifyTrigger",
+      "typeVersion": 1,
+      "position": [
+        0,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "shop_domain",
+              "name": "shop_domain",
+              "value": "REPLACE-STORE.myshopify.com",
+              "type": "string"
+            },
+            {
+              "id": "api_version",
+              "name": "api_version",
+              "value": "2024-10",
+              "type": "string"
+            },
+            {
+              "id": "wait_minutes",
+              "name": "wait_minutes",
+              "value": 60,
+              "type": "number"
+            },
+            {
+              "id": "discount_code",
+              "name": "discount_code",
+              "value": "COMEBACK10",
+              "type": "string"
+            },
+            {
+              "id": "store_name",
+              "name": "store_name",
+              "value": "My Store",
+              "type": "string"
+            },
+            {
+              "id": "from_name",
+              "name": "from_name",
+              "value": "My Store Team",
+              "type": "string"
+            },
+            {
+              "id": "high_value_threshold",
+              "name": "high_value_threshold",
+              "value": 150,
+              "type": "number"
+            },
+            {
+              "id": "currency",
+              "name": "currency",
+              "value": "USD",
+              "type": "string"
+            },
+            {
+              "id": "sheet_id",
+              "name": "sheet_id",
+              "value": "REPLACE_WITH_GOOGLE_SHEET_ID",
+              "type": "string"
+            },
+            {
+              "id": "telegram_chat_id",
+              "name": "telegram_chat_id",
+              "value": "REPLACE_WITH_TELEGRAM_CHAT_ID",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {},
+        "includeOtherFields": true
+      },
+      "id": "27b0d5f8-c506-4365-8c5e-eb5ed53b9608",
+      "name": "CONFIG",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        220,
+        150
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "c1",
+              "leftValue": "={{ $json.order_number }}",
+              "rightValue": "",
+              "operator": {
+                "type": "string",
+                "operation": "exists",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "d114f669-2f31-492d-b79b-3d8705213582",
+      "name": "Route: order or checkout",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        440,
+        150
+      ],
+      "notes": "true = order, false = checkout"
+    },
+    {
+      "parameters": {
+        "amount": "={{ $('CONFIG').first().json.wait_minutes }}",
+        "unit": "minutes"
+      },
+      "id": "d045b855-04d1-4ff1-9c6d-99eb26258c89",
+      "name": "Wait",
+      "type": "n8n-nodes-base.wait",
+      "typeVersion": 1.1,
+      "position": [
+        660,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "url": "=https://{{ $('CONFIG').first().json.shop_domain }}/admin/api/{{ $('CONFIG').first().json.api_version }}/orders.json",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "shopifyAccessTokenApi",
+        "sendQuery": true,
+        "queryParameters": {
+          "parameters": [
+            {
+              "name": "status",
+              "value": "any"
+            },
+            {
+              "name": "email",
+              "value": "={{ $('Route: order or checkout').first().json.email }}"
+            },
+            {
+              "name": "created_at_min",
+              "value": "={{ $('Route: order or checkout').first().json.created_at }}"
+            },
+            {
+              "name": "fields",
+              "value": "id,name,checkout_token,checkout_id,cart_token"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "f09dc723-a5b7-4bda-992b-6d8052ce6fc4",
+      "name": "Shopify: find orders for checkout",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        880,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const cfg = (() => { for (const n of ['CONFIG', 'SAMPLE data']) { try { const j = $(n).first().json; return j.cfg || j; } catch (e) {} } return {}; })();\n// Decide if a checkout still needs a recovery email.\n// Input: the orders search result. Checkout comes from the trigger / sample.\nconst co = (() => { for (const n of ['Route: order or checkout', 'SAMPLE data']) { try { const j = $(n).first().json; return j.checkout || j; } catch (e) {} } return {}; })();\nconst orders = ($input.first().json.orders) || [];\nconst paid = !!co.completed_at || orders.some(o => o.checkout_token === co.token || o.checkout_id === co.id || (o.cart_token && o.cart_token === co.cart_token));\nconst email = co.email || (co.customer && co.customer.email) || '';\nconst name = (co.customer && co.customer.first_name) || (co.billing_address && co.billing_address.first_name) || 'there';\nconst items = (co.line_items || []).map(li => `${li.quantity} x ${li.title}`);\nconst url = co.abandoned_checkout_url || '';\nconst needs_recovery = !paid && !!email && !!url;\nconst reason = paid ? 'completed' : !email ? 'no email' : !url ? 'no recovery url' : 'abandoned';\nconst subject = `${name}, you left something in your cart`;\nconst html = `<p>Hi ${name},</p><p>You left these in your cart at ${cfg.store_name}:</p><ul>${items.map(i => '<li>' + i + '</li>').join('')}</ul>` +\n  (cfg.discount_code ? `<p>Use code <b>${cfg.discount_code}</b> at checkout.</p>` : '') +\n  `<p><a href=\"${url}\">Finish your order</a></p><p>${cfg.from_name}</p>`;\nreturn [{ json: { needs_recovery, reason, email, name, subject, html, total: Number(co.total_price || 0), checkout_id: co.id, phone: co.phone || (co.customer && co.customer.phone) || '' } }];\n"
+      },
+      "id": "0529fc28-447c-433e-affd-3ca48a6342fb",
+      "name": "Decide recovery",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1100,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "c2",
+              "leftValue": "={{ $json.needs_recovery }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "41dcae3c-703f-4d61-9459-61395f193e55",
+      "name": "Still abandoned?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        1320,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "sendTo": "={{ $json.email }}",
+        "subject": "={{ $json.subject }}",
+        "message": "={{ $json.html }}",
+        "options": {
+          "appendAttribution": false,
+          "senderName": "={{ $('CONFIG').first().json.from_name }}"
+        }
+      },
+      "id": "e054b68b-611c-45bd-9b9e-e38c96089d82",
+      "name": "Gmail: recovery email",
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.1,
+      "position": [
+        1540,
+        220
+      ]
+    },
+    {
+      "parameters": {
+        "toWhatsapp": true,
+        "from": "REPLACE_TWILIO_WHATSAPP_NUMBER",
+        "to": "={{ $json.phone }}",
+        "message": "=Hi {{ $json.name }}, you left items in your cart. Finish here: {{ $('Route: order or checkout').first().json.abandoned_checkout_url }}"
+      },
+      "id": "f948d3ae-56e0-45aa-ae29-73486be52e76",
+      "name": "Twilio WhatsApp (optional, disabled)",
+      "type": "n8n-nodes-base.twilio",
+      "typeVersion": 1,
+      "position": [
+        1540,
+        400
+      ],
+      "disabled": true,
+      "notes": "PAID (Twilio). Disabled. Needs customer WhatsApp opt-in."
+    },
+    {
+      "parameters": {
+        "jsCode": "const cfg = (() => { for (const n of ['CONFIG', 'SAMPLE data']) { try { const j = $(n).first().json; return j.cfg || j; } catch (e) {} } return {}; })();\n// Normalize a Shopify order into one sheet row + high-value flag\nconst o = $input.first().json;\nconst total = Number(o.total_price || o.current_total_price || 0);\nconst t = new Date(o.created_at || Date.now());\nconst manila = new Date(t.getTime() + 8*3600*1000).toISOString().replace('T', ' ').slice(0, 16);\nconst row = {\n  created_manila: manila,\n  order_number: String(o.name || o.order_number || ''),\n  customer: [o.customer && o.customer.first_name, o.customer && o.customer.last_name].filter(Boolean).join(' '),\n  email: o.email || (o.customer && o.customer.email) || '',\n  items: (o.line_items || []).map(li => `${li.quantity}x ${li.title}`).join('; '),\n  item_count: (o.line_items || []).reduce((s, li) => s + Number(li.quantity || 0), 0),\n  total, currency: o.currency || cfg.currency || '',\n  financial_status: o.financial_status || '',\n  source: o.source_name || '',\n  discount_codes: (o.discount_codes || []).map(d => d.code).join(', ')\n};\nconst threshold = Number(cfg.high_value_threshold) || 0;\nrow.high_value = total > threshold ? 'yes' : 'no';\nrow._alert = `High-value order ${row.order_number}: ${row.total} ${row.currency}\\n${row.customer} (${row.email})\\n${row.items}`;\nreturn [{ json: row }];\n"
+      },
+      "id": "39049846-567d-4ade-8ec0-2f8260334274",
+      "name": "Normalize order",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        660,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "append",
+        "documentId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "={{ $('CONFIG').first().json.sheet_id }}"
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "name",
+          "value": "Orders"
+        },
+        "columns": {
+          "mappingMode": "autoMapInputData",
+          "value": {},
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "created_manila",
+              "displayName": "created_manila",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "order_number",
+              "displayName": "order_number",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "customer",
+              "displayName": "customer",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "email",
+              "displayName": "email",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "items",
+              "displayName": "items",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "item_count",
+              "displayName": "item_count",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "total",
+              "displayName": "total",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "currency",
+              "displayName": "currency",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "financial_status",
+              "displayName": "financial_status",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "source",
+              "displayName": "source",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "discount_codes",
+              "displayName": "discount_codes",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "high_value",
+              "displayName": "high_value",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "935b8e89-9b2c-461b-9c9d-330d3a8629f1",
+      "name": "Append to Orders tab",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [
+        880,
+        -100
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "c3",
+              "leftValue": "={{ $json.high_value }}",
+              "rightValue": "yes",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "281c6c5d-b917-4ae7-8cf7-7cfb02f45dac",
+      "name": "High value?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        880,
+        100
+      ]
+    },
+    {
+      "parameters": {
+        "chatId": "={{ $('CONFIG').first().json.telegram_chat_id }}",
+        "text": "={{ $json._alert }}",
+        "additionalFields": {
+          "appendAttribution": false
+        }
+      },
+      "id": "779f4112-0efe-4fe2-938b-dcfe8875e06b",
+      "name": "Telegram: high-value alert",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        1100,
+        100
+      ]
+    },
+    {
+      "parameters": {},
+      "id": "6acc0f1d-8412-49dd-b195-847b4f91cd21",
+      "name": "TEST: Run with sample data",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        0,
+        700
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// SAMPLE: fake config + fake payload. No API calls.\nconst cfg = {\n \"shop_domain\": \"REPLACE-STORE.myshopify.com\",\n \"api_version\": \"2024-10\",\n \"wait_minutes\": 60,\n \"discount_code\": \"COMEBACK10\",\n \"store_name\": \"My Store\",\n \"from_name\": \"My Store Team\",\n \"high_value_threshold\": 150,\n \"currency\": \"USD\",\n \"sheet_id\": \"REPLACE_WITH_GOOGLE_SHEET_ID\",\n \"telegram_chat_id\": \"REPLACE_WITH_TELEGRAM_CHAT_ID\"\n};\nconst checkout = { id: 9001, token: 'tok_abandoned', email: 'jane@example.com', total_price: '89.00', abandoned_checkout_url: 'https://example.myshopify.com/recover/abc', customer: { first_name: 'Jane' }, line_items: [{ title: 'Vitamin C Serum', quantity: 1 }, { title: 'Night Cream', quantity: 2 }], completed_at: null };\nconst order = { name: '#1042', created_at: new Date().toISOString(), total_price: '212.50', currency: 'USD', email: 'mark@example.com', customer: { first_name: 'Mark', last_name: 'Lee' }, financial_status: 'paid', source_name: 'web', line_items: [{ title: 'Bundle Kit', quantity: 2 }], discount_codes: [{ code: 'VIP' }] };\nreturn [{ json: { checkout, order, cfg } }];\n"
+      },
+      "id": "da5dc682-f080-48e0-8db3-57b7d93671c6",
+      "name": "SAMPLE data",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        220,
+        700
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// SAMPLE: Shopify found no paid order for this checkout\nreturn [{ json: { orders: [ { id: 1, name: '#1001', checkout_token: 'some_other_token' } ] } }];"
+      },
+      "id": "09a86edf-72d2-4358-b57c-2bbaa0599a3d",
+      "name": "SAMPLE orders search (none paid)",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        440,
+        620
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const cfg = (() => { for (const n of ['CONFIG', 'SAMPLE data']) { try { const j = $(n).first().json; return j.cfg || j; } catch (e) {} } return {}; })();\n// Decide if a checkout still needs a recovery email.\n// Input: the orders search result. Checkout comes from the trigger / sample.\nconst co = (() => { for (const n of ['Route: order or checkout', 'SAMPLE data']) { try { const j = $(n).first().json; return j.checkout || j; } catch (e) {} } return {}; })();\nconst orders = ($input.first().json.orders) || [];\nconst paid = !!co.completed_at || orders.some(o => o.checkout_token === co.token || o.checkout_id === co.id || (o.cart_token && o.cart_token === co.cart_token));\nconst email = co.email || (co.customer && co.customer.email) || '';\nconst name = (co.customer && co.customer.first_name) || (co.billing_address && co.billing_address.first_name) || 'there';\nconst items = (co.line_items || []).map(li => `${li.quantity} x ${li.title}`);\nconst url = co.abandoned_checkout_url || '';\nconst needs_recovery = !paid && !!email && !!url;\nconst reason = paid ? 'completed' : !email ? 'no email' : !url ? 'no recovery url' : 'abandoned';\nconst subject = `${name}, you left something in your cart`;\nconst html = `<p>Hi ${name},</p><p>You left these in your cart at ${cfg.store_name}:</p><ul>${items.map(i => '<li>' + i + '</li>').join('')}</ul>` +\n  (cfg.discount_code ? `<p>Use code <b>${cfg.discount_code}</b> at checkout.</p>` : '') +\n  `<p><a href=\"${url}\">Finish your order</a></p><p>${cfg.from_name}</p>`;\nreturn [{ json: { needs_recovery, reason, email, name, subject, html, total: Number(co.total_price || 0), checkout_id: co.id, phone: co.phone || (co.customer && co.customer.phone) || '' } }];\n"
+      },
+      "id": "c9f7c89f-0e61-497b-85cb-d67b3e549396",
+      "name": "Decide recovery (test)",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        660,
+        620
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "return [{ json: $('SAMPLE data').first().json.order }];"
+      },
+      "id": "caafcbe0-3291-482b-869e-f6215e4b7ec4",
+      "name": "SAMPLE order payload",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        440,
+        800
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const cfg = (() => { for (const n of ['CONFIG', 'SAMPLE data']) { try { const j = $(n).first().json; return j.cfg || j; } catch (e) {} } return {}; })();\n// Normalize a Shopify order into one sheet row + high-value flag\nconst o = $input.first().json;\nconst total = Number(o.total_price || o.current_total_price || 0);\nconst t = new Date(o.created_at || Date.now());\nconst manila = new Date(t.getTime() + 8*3600*1000).toISOString().replace('T', ' ').slice(0, 16);\nconst row = {\n  created_manila: manila,\n  order_number: String(o.name || o.order_number || ''),\n  customer: [o.customer && o.customer.first_name, o.customer && o.customer.last_name].filter(Boolean).join(' '),\n  email: o.email || (o.customer && o.customer.email) || '',\n  items: (o.line_items || []).map(li => `${li.quantity}x ${li.title}`).join('; '),\n  item_count: (o.line_items || []).reduce((s, li) => s + Number(li.quantity || 0), 0),\n  total, currency: o.currency || cfg.currency || '',\n  financial_status: o.financial_status || '',\n  source: o.source_name || '',\n  discount_codes: (o.discount_codes || []).map(d => d.code).join(', ')\n};\nconst threshold = Number(cfg.high_value_threshold) || 0;\nrow.high_value = total > threshold ? 'yes' : 'no';\nrow._alert = `High-value order ${row.order_number}: ${row.total} ${row.currency}\\n${row.customer} (${row.email})\\n${row.items}`;\nreturn [{ json: row }];\n"
+      },
+      "id": "df3cb0d0-5a00-4ccf-a668-05755c92ffac",
+      "name": "Normalize order (test)",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        660,
+        800
+      ]
+    },
+    {
+      "parameters": {
+        "content": "## Test path\nFake checkout (no matching paid order) -> Decide recovery: expect needs_recovery=true + email HTML.\nFake $212.50 order -> Normalize: expect high_value=yes (threshold 150).\nNo Shopify, Gmail, Sheets or Telegram calls.",
+        "width": 1000,
+        "height": 360
+      },
+      "id": "c8e8fe52-e790-4bd5-9085-4f11f5c48bde",
+      "name": "Note",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -40,
+        580
+      ]
+    }
+  ],
+  "connections": {
+    "Shopify: checkout created": {
+      "main": [
+        [
+          {
+            "node": "CONFIG",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Shopify: order created": {
+      "main": [
+        [
+          {
+            "node": "CONFIG",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "CONFIG": {
+      "main": [
+        [
+          {
+            "node": "Route: order or checkout",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Route: order or checkout": {
+      "main": [
+        [
+          {
+            "node": "Normalize order",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Wait",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Wait": {
+      "main": [
+        [
+          {
+            "node": "Shopify: find orders for checkout",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Shopify: find orders for checkout": {
+      "main": [
+        [
+          {
+            "node": "Decide recovery",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Decide recovery": {
+      "main": [
+        [
+          {
+            "node": "Still abandoned?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Still abandoned?": {
+      "main": [
+        [
+          {
+            "node": "Gmail: recovery email",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Twilio WhatsApp (optional, disabled)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Normalize order": {
+      "main": [
+        [
+          {
+            "node": "Append to Orders tab",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "High value?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "High value?": {
+      "main": [
+        [
+          {
+            "node": "Telegram: high-value alert",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "TEST: Run with sample data": {
+      "main": [
+        [
+          {
+            "node": "SAMPLE data",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "SAMPLE data": {
+      "main": [
+        [
+          {
+            "node": "SAMPLE orders search (none paid)",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "SAMPLE order payload",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "SAMPLE orders search (none paid)": {
+      "main": [
+        [
+          {
+            "node": "Decide recovery (test)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "SAMPLE order payload": {
+      "main": [
+        [
+          {
+            "node": "Normalize order (test)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "Asia/Manila",
+    "saveManualExecutions": true
+  }
+}

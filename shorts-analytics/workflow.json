@@ -1,0 +1,333 @@
+{
+  "name": "montage-weekly-stats",
+  "nodes": [
+    {
+      "id": "345ccba7-626e-43c1-a42f-15281befe55e",
+      "name": "Weekly (Mon 09:00)",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "cronExpression",
+              "expression": "0 9 * * 1"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "4df8632b-9bfa-46be-afcb-31a8480e4382",
+      "name": "CONFIG",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        220,
+        0
+      ],
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "50e9d235-feb2-43c6-a249-5060e58b3e1b",
+              "name": "sheetId",
+              "value": "PUT_GOOGLE_SHEET_ID_HERE",
+              "type": "string"
+            },
+            {
+              "id": "2626d25a-5f7d-41a6-8ff1-eafcc3a69d64",
+              "name": "logTab",
+              "value": "Montage log",
+              "type": "string"
+            },
+            {
+              "id": "fb9cb812-a59f-4ff1-8b08-6afd3f6ac60d",
+              "name": "statsTab",
+              "value": "Weekly stats",
+              "type": "string"
+            },
+            {
+              "id": "f5c5aff7-5d5b-4ab8-87c6-d1048dfc63e5",
+              "name": "startDate",
+              "value": "2020-01-01",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "df78d0b1-767b-430a-935c-a2a05082a7a3",
+      "name": "Read Montage log",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [
+        440,
+        0
+      ],
+      "parameters": {
+        "documentId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "={{$json.sheetId}}"
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "name",
+          "value": "={{$json.logTab}}"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "728cc037-9dca-4fa9-a4a6-5a869e4042d7",
+      "name": "Keep rows with id",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        660,
+        0
+      ],
+      "parameters": {
+        "jsCode": "return $input.all().filter(i=>String(i.json.youtube_id||'').trim()).map(i=>({json:{title:i.json.title,youtube_id:String(i.json.youtube_id).trim()}}));"
+      }
+    },
+    {
+      "id": "88075340-59e6-48b6-ad83-6e72f0a6798e",
+      "name": "YouTube Analytics",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        880,
+        0
+      ],
+      "parameters": {
+        "url": "https://youtubeanalytics.googleapis.com/v2/reports",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "youTubeOAuth2Api",
+        "sendQuery": true,
+        "queryParameters": {
+          "parameters": [
+            {
+              "name": "ids",
+              "value": "channel==MINE"
+            },
+            {
+              "name": "startDate",
+              "value": "={{$('CONFIG').first().json.startDate}}"
+            },
+            {
+              "name": "endDate",
+              "value": "={{$now.setZone('Asia/Manila').toFormat('yyyy-MM-dd')}}"
+            },
+            {
+              "name": "metrics",
+              "value": "views,estimatedMinutesWatched,averageViewDuration,averageViewPercentage"
+            },
+            {
+              "name": "filters",
+              "value": "=video=={{$json.youtube_id}}"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "continueOnFail": true
+    },
+    {
+      "id": "dc71b9ed-f20c-4d70-8e56-12e0755a3336",
+      "name": "Shape stats",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1100,
+        0
+      ],
+      "parameters": {
+        "jsCode": "const src=$('Keep rows with id').all();\nreturn $input.all().map((it,i)=>{const r=(it.json.rows||[])[0]||[];const s=src[i].json;\nreturn {json:{week_of:$now.setZone('Asia/Manila').toFormat('yyyy-MM-dd'),title:s.title,youtube_id:s.youtube_id,views:r[0]??'',minutes_watched:r[1]??'',avg_view_duration_sec:r[2]??'',avg_view_percentage_retention:r[3]??'',error:it.json.error?JSON.stringify(it.json.error).slice(0,200):''}}});"
+      }
+    },
+    {
+      "id": "54dc6782-d809-4090-a65c-1128be43bf0d",
+      "name": "Append to Weekly stats",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [
+        1320,
+        0
+      ],
+      "parameters": {
+        "operation": "append",
+        "documentId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "={{$('CONFIG').first().json.sheetId}}"
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "name",
+          "value": "={{$('CONFIG').first().json.statsTab}}"
+        },
+        "columns": {
+          "mappingMode": "autoMapInputData",
+          "value": {},
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "week_of",
+              "displayName": "week_of",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "title",
+              "displayName": "title",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "youtube_id",
+              "displayName": "youtube_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "views",
+              "displayName": "views",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "minutes_watched",
+              "displayName": "minutes_watched",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "avg_view_duration_sec",
+              "displayName": "avg_view_duration_sec",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "avg_view_percentage_retention",
+              "displayName": "avg_view_percentage_retention",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "error",
+              "displayName": "error",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            }
+          ]
+        },
+        "options": {}
+      }
+    }
+  ],
+  "connections": {
+    "Weekly (Mon 09:00)": {
+      "main": [
+        [
+          {
+            "node": "CONFIG",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "CONFIG": {
+      "main": [
+        [
+          {
+            "node": "Read Montage log",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read Montage log": {
+      "main": [
+        [
+          {
+            "node": "Keep rows with id",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Keep rows with id": {
+      "main": [
+        [
+          {
+            "node": "YouTube Analytics",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "YouTube Analytics": {
+      "main": [
+        [
+          {
+            "node": "Shape stats",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Shape stats": {
+      "main": [
+        [
+          {
+            "node": "Append to Weekly stats",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "timezone": "Asia/Manila",
+    "executionOrder": "v1"
+  }
+}

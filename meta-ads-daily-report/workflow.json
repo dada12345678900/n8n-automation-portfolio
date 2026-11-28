@@ -1,0 +1,393 @@
+{
+  "name": "meta-ads-daily-report",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "cronExpression",
+              "expression": "0 7 * * *"
+            }
+          ]
+        }
+      },
+      "name": "Schedule Trigger",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        300
+      ],
+      "id": "schedule-trigger"
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "ad_account_id",
+              "name": "ad_account_id",
+              "value": "act_REPLACE_WITH_AD_ACCOUNT_ID",
+              "type": "string"
+            },
+            {
+              "id": "sheet_id",
+              "name": "sheet_id",
+              "value": "REPLACE_WITH_GOOGLE_SHEET_ID",
+              "type": "string"
+            },
+            {
+              "id": "graph_version",
+              "name": "graph_version",
+              "value": "v21.0",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "name": "CONFIG",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        220,
+        300
+      ],
+      "id": "config"
+    },
+    {
+      "parameters": {
+        "url": "=https://graph.facebook.com/{{ $json.graph_version }}/{{ $json.ad_account_id }}/insights",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "facebookGraphApi",
+        "sendQuery": true,
+        "queryParameters": {
+          "parameters": [
+            {
+              "name": "level",
+              "value": "ad"
+            },
+            {
+              "name": "date_preset",
+              "value": "yesterday"
+            },
+            {
+              "name": "limit",
+              "value": "500"
+            },
+            {
+              "name": "fields",
+              "value": "campaign_name,adset_name,ad_name,spend,impressions,clicks,ctr,cpc,cpm,actions,action_values,purchase_roas"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "name": "Get yesterday insights",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        440,
+        300
+      ],
+      "id": "get-yesterday-insights"
+    },
+    {
+      "parameters": {
+        "jsCode": "// Flatten Meta insights rows into clean report rows\nconst num = v => { const n = parseFloat(v); return isNaN(n) ? 0 : n; };\nconst PURCHASE = ['omni_purchase','purchase','offsite_conversion.fb_pixel_purchase'];\nconst pick = (arr) => { if (!Array.isArray(arr)) return 0; for (const t of PURCHASE) { const a = arr.find(x => x.action_type === t); if (a) return num(a.value); } return 0; };\nconst out = [];\nfor (const item of $input.all()) {\n  const rows = Array.isArray(item.json.data) ? item.json.data : [item.json];\n  for (const r of rows) {\n    if (!r || r.spend === undefined) continue;\n    const spend = num(r.spend), imp = num(r.impressions), clicks = num(r.clicks);\n    const purchases = pick(r.actions), revenue = pick(r.action_values);\n    out.push({ json: {\n      date: r.date_start || '',\n      campaign: r.campaign_name || '',\n      adset: r.adset_name || '',\n      ad: r.ad_name || '',\n      spend: +spend.toFixed(2),\n      impressions: imp,\n      clicks,\n      ctr: imp ? +(clicks / imp * 100).toFixed(2) : 0,\n      cpc: clicks ? +(spend / clicks).toFixed(2) : 0,\n      cpm: imp ? +(spend / imp * 1000).toFixed(2) : 0,\n      purchases,\n      revenue: +revenue.toFixed(2),\n      roas: spend ? +(revenue / spend).toFixed(2) : 0,\n      cpa: purchases ? +(spend / purchases).toFixed(2) : 0,\n    }});\n  }\n}\nif (!out.length) return [{ json: { note: 'No ad data for this day' } }];\nreturn out;\n"
+      },
+      "name": "Flatten to rows",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        660,
+        300
+      ],
+      "id": "flatten-to-rows"
+    },
+    {
+      "parameters": {
+        "operation": "append",
+        "documentId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "={{ $('CONFIG').first().json.sheet_id }}"
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "name",
+          "value": "Daily"
+        },
+        "columns": {
+          "mappingMode": "autoMapInputData",
+          "value": {},
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "date",
+              "displayName": "date",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "campaign",
+              "displayName": "campaign",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "adset",
+              "displayName": "adset",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "ad",
+              "displayName": "ad",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "spend",
+              "displayName": "spend",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "impressions",
+              "displayName": "impressions",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "clicks",
+              "displayName": "clicks",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "ctr",
+              "displayName": "ctr",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "cpc",
+              "displayName": "cpc",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "cpm",
+              "displayName": "cpm",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "purchases",
+              "displayName": "purchases",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "revenue",
+              "displayName": "revenue",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "roas",
+              "displayName": "roas",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "cpa",
+              "displayName": "cpa",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            }
+          ]
+        },
+        "options": {}
+      },
+      "name": "Append to Daily tab",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [
+        880,
+        300
+      ],
+      "id": "append-to-daily-tab"
+    },
+    {
+      "parameters": {},
+      "name": "TEST: Run with sample data",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        0,
+        560
+      ],
+      "id": "test:-run-with-sample-data"
+    },
+    {
+      "parameters": {
+        "jsCode": "// SAMPLE: fake Meta insights response (shape matches the real API)\nconst d = new Date(Date.now() + 8*3600*1000 - 86400000).toISOString().slice(0,10);\nreturn [{ json: { data: [\n { date_start:d, date_stop:d, campaign_name:'Prospecting - Broad', adset_name:'Broad 25-54', ad_name:'UGC Hook A', spend:'120.50', impressions:'45000', clicks:'900', ctr:'2.0', cpc:'0.13', cpm:'2.68',\n   actions:[{action_type:'link_click',value:'850'},{action_type:'omni_purchase',value:'12'}], action_values:[{action_type:'omni_purchase',value:'480.00'}], purchase_roas:[{action_type:'omni_purchase',value:'3.98'}] },\n { date_start:d, date_stop:d, campaign_name:'Prospecting - Broad', adset_name:'Broad 25-54', ad_name:'Static Offer B', spend:'80.00', impressions:'30000', clicks:'240',\n   actions:[{action_type:'omni_purchase',value:'1'}], action_values:[{action_type:'omni_purchase',value:'45.00'}] },\n { date_start:d, date_stop:d, campaign_name:'Retargeting - 7d', adset_name:'Site visitors', ad_name:'Testimonial C', spend:'40.00', impressions:'8000', clicks:'200' }\n]}}];\n"
+      },
+      "name": "SAMPLE Meta response",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        220,
+        560
+      ],
+      "id": "sample-meta-response"
+    },
+    {
+      "parameters": {
+        "jsCode": "// Flatten Meta insights rows into clean report rows\nconst num = v => { const n = parseFloat(v); return isNaN(n) ? 0 : n; };\nconst PURCHASE = ['omni_purchase','purchase','offsite_conversion.fb_pixel_purchase'];\nconst pick = (arr) => { if (!Array.isArray(arr)) return 0; for (const t of PURCHASE) { const a = arr.find(x => x.action_type === t); if (a) return num(a.value); } return 0; };\nconst out = [];\nfor (const item of $input.all()) {\n  const rows = Array.isArray(item.json.data) ? item.json.data : [item.json];\n  for (const r of rows) {\n    if (!r || r.spend === undefined) continue;\n    const spend = num(r.spend), imp = num(r.impressions), clicks = num(r.clicks);\n    const purchases = pick(r.actions), revenue = pick(r.action_values);\n    out.push({ json: {\n      date: r.date_start || '',\n      campaign: r.campaign_name || '',\n      adset: r.adset_name || '',\n      ad: r.ad_name || '',\n      spend: +spend.toFixed(2),\n      impressions: imp,\n      clicks,\n      ctr: imp ? +(clicks / imp * 100).toFixed(2) : 0,\n      cpc: clicks ? +(spend / clicks).toFixed(2) : 0,\n      cpm: imp ? +(spend / imp * 1000).toFixed(2) : 0,\n      purchases,\n      revenue: +revenue.toFixed(2),\n      roas: spend ? +(revenue / spend).toFixed(2) : 0,\n      cpa: purchases ? +(spend / purchases).toFixed(2) : 0,\n    }});\n  }\n}\nif (!out.length) return [{ json: { note: 'No ad data for this day' } }];\nreturn out;\n"
+      },
+      "name": "Flatten to rows (test)",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        440,
+        560
+      ],
+      "id": "flatten-to-rows-test"
+    },
+    {
+      "parameters": {
+        "content": "## Test path\nClick **Test workflow** on the lower trigger: runs the same flatten code on fake data. No credentials needed, writes nothing.",
+        "height": 320,
+        "width": 700
+      },
+      "name": "Note",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -60,
+        460
+      ],
+      "id": "note"
+    }
+  ],
+  "connections": {
+    "Schedule Trigger": {
+      "main": [
+        [
+          {
+            "node": "CONFIG",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "CONFIG": {
+      "main": [
+        [
+          {
+            "node": "Get yesterday insights",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get yesterday insights": {
+      "main": [
+        [
+          {
+            "node": "Flatten to rows",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Flatten to rows": {
+      "main": [
+        [
+          {
+            "node": "Append to Daily tab",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "TEST: Run with sample data": {
+      "main": [
+        [
+          {
+            "node": "SAMPLE Meta response",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "SAMPLE Meta response": {
+      "main": [
+        [
+          {
+            "node": "Flatten to rows (test)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "Asia/Manila",
+    "saveManualExecutions": true
+  },
+  "active": false
+}

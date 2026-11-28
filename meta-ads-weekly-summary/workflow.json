@@ -1,0 +1,398 @@
+{
+  "name": "meta-ads-weekly-summary",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "cronExpression",
+              "expression": "0 8 * * 1"
+            }
+          ]
+        }
+      },
+      "name": "Schedule Trigger",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        300
+      ],
+      "id": "schedule-trigger"
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "sheet_id",
+              "name": "sheet_id",
+              "value": "REPLACE_WITH_GOOGLE_SHEET_ID",
+              "type": "string"
+            },
+            {
+              "id": "report_email",
+              "name": "report_email",
+              "value": "client@example.com",
+              "type": "string"
+            },
+            {
+              "id": "client_name",
+              "name": "client_name",
+              "value": "Client Store",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "name": "CONFIG",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        220,
+        300
+      ],
+      "id": "config"
+    },
+    {
+      "parameters": {
+        "documentId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "={{ $json.sheet_id }}"
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "name",
+          "value": "Daily"
+        },
+        "options": {}
+      },
+      "name": "Read Daily tab",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [
+        440,
+        300
+      ],
+      "id": "read-daily-tab"
+    },
+    {
+      "parameters": {
+        "jsCode": "// Total last 7 days vs prior 7 days, by campaign and by ad\nconst num = v => { const n = parseFloat(v); return isNaN(n) ? 0 : n; };\nconst rows = $input.all().map(i => i.json).filter(r => r.date);\nconst today = $json_today();\nfunction $json_today(){ const t = new Date(Date.now() + 8*3600*1000); t.setUTCHours(0,0,0,0); return t; } // Manila date\nconst dayDiff = d => Math.round((today - new Date(d + 'T00:00:00Z')) / 86400000);\nconst blank = () => ({ spend:0, impressions:0, clicks:0, purchases:0, revenue:0 });\nconst add = (a, r) => { a.spend += num(r.spend); a.impressions += num(r.impressions); a.clicks += num(r.clicks); a.purchases += num(r.purchases); a.revenue += num(r.revenue); };\nconst fin = a => ({ spend:+a.spend.toFixed(2), impressions:a.impressions, clicks:a.clicks, purchases:a.purchases, revenue:+a.revenue.toFixed(2),\n  ctr: a.impressions ? +(a.clicks/a.impressions*100).toFixed(2) : 0,\n  roas: a.spend ? +(a.revenue/a.spend).toFixed(2) : 0,\n  cpa: a.purchases ? +(a.spend/a.purchases).toFixed(2) : null });\nconst pct = (c, p) => p ? +(((c - p) / p) * 100).toFixed(1) : null;\nconst groups = { campaign: {}, ad: {} }, tot = { cur: blank(), prev: blank() };\nfor (const r of rows) {\n  const d = dayDiff(r.date); let p = null;\n  if (d >= 1 && d <= 7) p = 'cur'; else if (d >= 8 && d <= 14) p = 'prev'; else continue;\n  add(tot[p], r);\n  for (const [k, key] of [['campaign', r.campaign], ['ad', r.campaign + ' > ' + r.ad]]) {\n    groups[k][key] = groups[k][key] || { cur: blank(), prev: blank() };\n    add(groups[k][key][p], r);\n  }\n}\nconst list = g => Object.entries(g).map(([name, v]) => { const c = fin(v.cur), p = fin(v.prev);\n  return { name, last7: c, prior7: p, change_pct: { spend: pct(c.spend, p.spend), revenue: pct(c.revenue, p.revenue), roas: pct(c.roas, p.roas) } }; })\n  .sort((a, b) => b.last7.spend - a.last7.spend);\nconst c = fin(tot.cur), p = fin(tot.prev);\nreturn [{ json: {\n  period: { last7_from: new Date(today - 7*86400000).toISOString().slice(0,10), last7_to: new Date(today - 86400000).toISOString().slice(0,10) },\n  totals: { last7: c, prior7: p, change_pct: { spend: pct(c.spend, p.spend), revenue: pct(c.revenue, p.revenue), roas: pct(c.roas, p.roas) } },\n  campaigns: list(groups.campaign), ads: list(groups.ad), rows_used: rows.length,\n}}];\n"
+      },
+      "name": "Compare last 7 vs prior 7",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        660,
+        300
+      ],
+      "id": "compare-last-7-vs-prior-7"
+    },
+    {
+      "parameters": {
+        "jsCode": "// Build the AI prompt from the numbers only\nconst d = $input.first().json;\nconst client = $('CONFIG').first().json.client_name;\nconst prompt = `You are a senior Meta ads media buyer writing a weekly update for an e-commerce client (${client}).\nUse ONLY the numbers in the JSON below. Do not invent numbers, benchmarks or causes you cannot see in the data. Currency is the ad account currency.\nPeriod: ${d.period.last7_from} to ${d.period.last7_to}, compared with the 7 days before.\n\nWrite in plain English, short, no jargon, under 250 words, with exactly these 4 parts:\n1. Headline: one sentence on how the week went (spend, revenue, ROAS vs prior week).\n2. What worked: 2-3 bullets naming the campaigns/ads with the best ROAS or lowest CPA.\n3. What to cut: 1-3 bullets naming ads with high spend and weak ROAS / no purchases.\n4. What to test next: 2-3 concrete tests (new hooks, angles, audiences, budget shifts) based on the data.\n\nDATA:\n${JSON.stringify({ totals: d.totals, campaigns: d.campaigns, ads: d.ads.slice(0, 15) }, null, 2)}`;\nreturn [{ json: { prompt, ...d } }];\n"
+      },
+      "name": "Build AI prompt",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        880,
+        300
+      ],
+      "id": "build-ai-prompt"
+    },
+    {
+      "parameters": {
+        "promptType": "define",
+        "text": "={{ $json.prompt }}"
+      },
+      "name": "Gemini summary",
+      "type": "@n8n/n8n-nodes-langchain.chainLlm",
+      "typeVersion": 1.5,
+      "position": [
+        1100,
+        300
+      ],
+      "id": "gemini-summary"
+    },
+    {
+      "parameters": {
+        "modelName": "models/gemini-2.0-flash",
+        "options": {
+          "temperature": 0.3
+        }
+      },
+      "name": "Google Gemini Chat Model",
+      "type": "@n8n/n8n-nodes-langchain.lmChatGoogleGemini",
+      "typeVersion": 1,
+      "position": [
+        1100,
+        500
+      ],
+      "id": "google-gemini-chat-model"
+    },
+    {
+      "parameters": {
+        "jsCode": "// Turn the AI text into a simple HTML email\nconst text = $input.first().json.text || $input.first().json.output || '';\nconst cfg = $('CONFIG').first().json;\nconst d = $('Build AI prompt').first().json;\nconst html = '<div style=\"font-family:Arial,sans-serif;font-size:14px\">' + text.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/\\n/g,'<br>') +\n  `<hr><p style=\"color:#666\">Last 7 days: spend ${d.totals.last7.spend}, revenue ${d.totals.last7.revenue}, ROAS ${d.totals.last7.roas}. Source sheet: https://docs.google.com/spreadsheets/d/${cfg.sheet_id}</p></div>`;\nreturn [{ json: { to: cfg.report_email, subject: `Weekly Meta ads summary: ${d.period.last7_from} to ${d.period.last7_to}`, html } }];\n"
+      },
+      "name": "Format email",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1320,
+        300
+      ],
+      "id": "format-email"
+    },
+    {
+      "parameters": {
+        "sendTo": "={{ $json.to }}",
+        "subject": "={{ $json.subject }}",
+        "message": "={{ $json.html }}",
+        "options": {
+          "appendAttribution": false
+        }
+      },
+      "name": "Send summary email",
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.1,
+      "position": [
+        1540,
+        300
+      ],
+      "id": "send-summary-email"
+    },
+    {
+      "parameters": {},
+      "name": "TEST: Run with sample data",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        0,
+        700
+      ],
+      "id": "test:-run-with-sample-data"
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "client_name",
+              "name": "client_name",
+              "value": "Client Store",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "name": "CONFIG (test)",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        220,
+        700
+      ],
+      "id": "config-test"
+    },
+    {
+      "parameters": {
+        "jsCode": "// SAMPLE: 14 days of fake rows as if read from the Daily tab\nconst ads = [['Prospecting - Broad','UGC Hook A',100,4.0],['Prospecting - Broad','Static Offer B',70,0.8],['Retargeting - 7d','Testimonial C',30,5.0]];\nconst out = [];\nfor (let i = 1; i <= 14; i++) {\n  const date = new Date(Date.now() + 8*3600*1000 - i*86400000).toISOString().slice(0,10);\n  const lift = i <= 7 ? 1.15 : 1;\n  for (const [campaign, ad, spend, roas] of ads) {\n    const s = spend * lift, rev = s * roas * (i <= 7 ? 1.05 : 1), p = Math.round(rev / 40);\n    out.push({ json: { date, campaign, adset:'', ad, spend:+s.toFixed(2), impressions:Math.round(s*370), clicks:Math.round(s*7), purchases:p, revenue:+rev.toFixed(2) } });\n  }\n}\nreturn out;\n"
+      },
+      "name": "SAMPLE sheet rows",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        440,
+        700
+      ],
+      "id": "sample-sheet-rows"
+    },
+    {
+      "parameters": {
+        "jsCode": "// Total last 7 days vs prior 7 days, by campaign and by ad\nconst num = v => { const n = parseFloat(v); return isNaN(n) ? 0 : n; };\nconst rows = $input.all().map(i => i.json).filter(r => r.date);\nconst today = $json_today();\nfunction $json_today(){ const t = new Date(Date.now() + 8*3600*1000); t.setUTCHours(0,0,0,0); return t; } // Manila date\nconst dayDiff = d => Math.round((today - new Date(d + 'T00:00:00Z')) / 86400000);\nconst blank = () => ({ spend:0, impressions:0, clicks:0, purchases:0, revenue:0 });\nconst add = (a, r) => { a.spend += num(r.spend); a.impressions += num(r.impressions); a.clicks += num(r.clicks); a.purchases += num(r.purchases); a.revenue += num(r.revenue); };\nconst fin = a => ({ spend:+a.spend.toFixed(2), impressions:a.impressions, clicks:a.clicks, purchases:a.purchases, revenue:+a.revenue.toFixed(2),\n  ctr: a.impressions ? +(a.clicks/a.impressions*100).toFixed(2) : 0,\n  roas: a.spend ? +(a.revenue/a.spend).toFixed(2) : 0,\n  cpa: a.purchases ? +(a.spend/a.purchases).toFixed(2) : null });\nconst pct = (c, p) => p ? +(((c - p) / p) * 100).toFixed(1) : null;\nconst groups = { campaign: {}, ad: {} }, tot = { cur: blank(), prev: blank() };\nfor (const r of rows) {\n  const d = dayDiff(r.date); let p = null;\n  if (d >= 1 && d <= 7) p = 'cur'; else if (d >= 8 && d <= 14) p = 'prev'; else continue;\n  add(tot[p], r);\n  for (const [k, key] of [['campaign', r.campaign], ['ad', r.campaign + ' > ' + r.ad]]) {\n    groups[k][key] = groups[k][key] || { cur: blank(), prev: blank() };\n    add(groups[k][key][p], r);\n  }\n}\nconst list = g => Object.entries(g).map(([name, v]) => { const c = fin(v.cur), p = fin(v.prev);\n  return { name, last7: c, prior7: p, change_pct: { spend: pct(c.spend, p.spend), revenue: pct(c.revenue, p.revenue), roas: pct(c.roas, p.roas) } }; })\n  .sort((a, b) => b.last7.spend - a.last7.spend);\nconst c = fin(tot.cur), p = fin(tot.prev);\nreturn [{ json: {\n  period: { last7_from: new Date(today - 7*86400000).toISOString().slice(0,10), last7_to: new Date(today - 86400000).toISOString().slice(0,10) },\n  totals: { last7: c, prior7: p, change_pct: { spend: pct(c.spend, p.spend), revenue: pct(c.revenue, p.revenue), roas: pct(c.roas, p.roas) } },\n  campaigns: list(groups.campaign), ads: list(groups.ad), rows_used: rows.length,\n}}];\n"
+      },
+      "name": "Compare (test)",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        660,
+        700
+      ],
+      "id": "compare-test"
+    },
+    {
+      "parameters": {
+        "jsCode": "// Build the AI prompt from the numbers only\nconst d = $input.first().json;\nconst client = $('CONFIG (test)').first().json.client_name;\nconst prompt = `You are a senior Meta ads media buyer writing a weekly update for an e-commerce client (${client}).\nUse ONLY the numbers in the JSON below. Do not invent numbers, benchmarks or causes you cannot see in the data. Currency is the ad account currency.\nPeriod: ${d.period.last7_from} to ${d.period.last7_to}, compared with the 7 days before.\n\nWrite in plain English, short, no jargon, under 250 words, with exactly these 4 parts:\n1. Headline: one sentence on how the week went (spend, revenue, ROAS vs prior week).\n2. What worked: 2-3 bullets naming the campaigns/ads with the best ROAS or lowest CPA.\n3. What to cut: 1-3 bullets naming ads with high spend and weak ROAS / no purchases.\n4. What to test next: 2-3 concrete tests (new hooks, angles, audiences, budget shifts) based on the data.\n\nDATA:\n${JSON.stringify({ totals: d.totals, campaigns: d.campaigns, ads: d.ads.slice(0, 15) }, null, 2)}`;\nreturn [{ json: { prompt, ...d } }];\n"
+      },
+      "name": "Build AI prompt (test)",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        880,
+        700
+      ],
+      "id": "build-ai-prompt-test"
+    },
+    {
+      "parameters": {
+        "content": "## Test path\nRuns compare + prompt-building on 14 days of fake rows. Check the `prompt` field. No AI call, no email.",
+        "height": 260,
+        "width": 1100
+      },
+      "name": "Note",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -60,
+        620
+      ],
+      "id": "note"
+    }
+  ],
+  "connections": {
+    "Schedule Trigger": {
+      "main": [
+        [
+          {
+            "node": "CONFIG",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "CONFIG": {
+      "main": [
+        [
+          {
+            "node": "Read Daily tab",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read Daily tab": {
+      "main": [
+        [
+          {
+            "node": "Compare last 7 vs prior 7",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Compare last 7 vs prior 7": {
+      "main": [
+        [
+          {
+            "node": "Build AI prompt",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build AI prompt": {
+      "main": [
+        [
+          {
+            "node": "Gemini summary",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Google Gemini Chat Model": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "Gemini summary",
+            "type": "ai_languageModel",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Gemini summary": {
+      "main": [
+        [
+          {
+            "node": "Format email",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Format email": {
+      "main": [
+        [
+          {
+            "node": "Send summary email",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "TEST: Run with sample data": {
+      "main": [
+        [
+          {
+            "node": "CONFIG (test)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "CONFIG (test)": {
+      "main": [
+        [
+          {
+            "node": "SAMPLE sheet rows",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "SAMPLE sheet rows": {
+      "main": [
+        [
+          {
+            "node": "Compare (test)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Compare (test)": {
+      "main": [
+        [
+          {
+            "node": "Build AI prompt (test)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "Asia/Manila",
+    "saveManualExecutions": true
+  },
+  "active": false
+}

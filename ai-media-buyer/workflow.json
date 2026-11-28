@@ -1,0 +1,1264 @@
+{
+  "name": "ai-media-buyer",
+  "nodes": [
+    {
+      "id": "c3b9a5ad-9149-5c75-8279-ba428613dbe8",
+      "name": "Telegram Trigger",
+      "type": "n8n-nodes-base.telegramTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {
+        "updates": [
+          "message",
+          "callback_query"
+        ],
+        "additionalFields": {}
+      }
+    },
+    {
+      "id": "8438e529-7bb4-5205-aa87-659eb2cde95c",
+      "name": "When called by agent tool",
+      "type": "n8n-nodes-base.executeWorkflowTrigger",
+      "typeVersion": 1.1,
+      "position": [
+        0,
+        500
+      ],
+      "parameters": {
+        "workflowInputs": {
+          "values": [
+            {
+              "name": "action"
+            },
+            {
+              "name": "level"
+            },
+            {
+              "name": "date_preset"
+            },
+            {
+              "name": "change_type"
+            },
+            {
+              "name": "target_id"
+            },
+            {
+              "name": "target_name"
+            },
+            {
+              "name": "new_daily_budget"
+            },
+            {
+              "name": "reason"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "41cb55f4-3b95-5a10-ad7a-8f4d8d52fb78",
+      "name": "CONFIG",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        250,
+        250
+      ],
+      "parameters": {
+        "includeOtherFields": true,
+        "assignments": {
+          "assignments": [
+            {
+              "id": "ad_account_id",
+              "name": "ad_account_id",
+              "value": "act_REPLACE_WITH_AD_ACCOUNT_ID",
+              "type": "string"
+            },
+            {
+              "id": "graph_version",
+              "name": "graph_version",
+              "value": "v21.0",
+              "type": "string"
+            },
+            {
+              "id": "currency",
+              "name": "currency",
+              "value": "USD",
+              "type": "string"
+            },
+            {
+              "id": "target_roas",
+              "name": "target_roas",
+              "value": 2.5,
+              "type": "number"
+            },
+            {
+              "id": "target_cpa",
+              "name": "target_cpa",
+              "value": 30,
+              "type": "number"
+            },
+            {
+              "id": "fatigue_frequency",
+              "name": "fatigue_frequency",
+              "value": 3,
+              "type": "number"
+            },
+            {
+              "id": "fatigue_ctr_drop_pct",
+              "name": "fatigue_ctr_drop_pct",
+              "value": 20,
+              "type": "number"
+            },
+            {
+              "id": "min_spend_for_verdict",
+              "name": "min_spend_for_verdict",
+              "value": 20,
+              "type": "number"
+            },
+            {
+              "id": "min_purchases_for_verdict",
+              "name": "min_purchases_for_verdict",
+              "value": 3,
+              "type": "number"
+            },
+            {
+              "id": "sheet_id",
+              "name": "sheet_id",
+              "value": "REPLACE_WITH_GOOGLE_SHEET_ID",
+              "type": "string"
+            },
+            {
+              "id": "allowed_chat_id",
+              "name": "allowed_chat_id",
+              "value": "REPLACE_WITH_YOUR_TELEGRAM_CHAT_ID",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "84c0b3ed-a84e-5c4b-9f71-ce49897bf41b",
+      "name": "Route",
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3.2,
+      "position": [
+        500,
+        250
+      ],
+      "parameters": {
+        "rules": {
+          "values": [
+            {
+              "outputKey": "insights",
+              "renameOutput": true,
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "typeValidation": "loose",
+                  "version": 2
+                },
+                "combinator": "and",
+                "conditions": [
+                  {
+                    "leftValue": "={{ $json.action }}",
+                    "rightValue": "insights",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ]
+              }
+            },
+            {
+              "outputKey": "propose",
+              "renameOutput": true,
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "typeValidation": "loose",
+                  "version": 2
+                },
+                "combinator": "and",
+                "conditions": [
+                  {
+                    "leftValue": "={{ $json.action }}",
+                    "rightValue": "propose",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ]
+              }
+            }
+          ]
+        },
+        "options": {
+          "fallbackOutput": "extra",
+          "renameFallbackOutput": "telegram"
+        }
+      }
+    },
+    {
+      "id": "989ddf82-179a-5bb0-b459-c155029df0c1",
+      "name": "Get Meta insights",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        750,
+        100
+      ],
+      "parameters": {
+        "url": "=https://graph.facebook.com/{{ $('CONFIG').first().json.graph_version }}/{{ $('CONFIG').first().json.ad_account_id }}/insights",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "facebookGraphApi",
+        "sendQuery": true,
+        "queryParameters": {
+          "parameters": [
+            {
+              "name": "level",
+              "value": "={{ ['account','campaign','adset','ad'].includes($json.level) ? $json.level : 'ad' }}"
+            },
+            {
+              "name": "date_preset",
+              "value": "={{ ['today','yesterday','last_3d','last_7d','last_14d','last_30d','this_month','last_month'].includes($json.date_preset) ? $json.date_preset : 'last_7d' }}"
+            },
+            {
+              "name": "time_increment",
+              "value": "1"
+            },
+            {
+              "name": "limit",
+              "value": "500"
+            },
+            {
+              "name": "fields",
+              "value": "account_id,campaign_id,campaign_name,adset_id,adset_name,ad_id,ad_name,spend,impressions,reach,frequency,clicks,ctr,cpc,cpm,actions,action_values,purchase_roas"
+            }
+          ]
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "87f9717a-2a52-5696-993c-55c6cf692ba1",
+      "name": "Analyze (fatigue + winners)",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1000,
+        100
+      ],
+      "parameters": {
+        "jsCode": "// Analyze Meta insights (daily rows, time_increment=1) -> per-ad metrics + fatigue/winner flags.\nconst cfg = $('CONFIG').first().json;\nconst FREQ_MAX = Number(cfg.fatigue_frequency || 3);\nconst CTR_DROP = Number(cfg.fatigue_ctr_drop_pct || 20);\nconst TARGET_ROAS = Number(cfg.target_roas || 2);\nconst TARGET_CPA = Number(cfg.target_cpa || 0);\nconst MIN_SPEND = Number(cfg.min_spend_for_verdict || 20);\nconst MIN_PURCH = Number(cfg.min_purchases_for_verdict || 3);\nconst num = v => (v === undefined || v === null || v === '' ? 0 : Number(v));\nconst act = (list, types) => (list || []).filter(a => types.includes(a.action_type)).reduce((s, a) => s + num(a.value), 0);\nconst PURCH = ['purchase', 'offsite_conversion.fb_pixel_purchase', 'omni_purchase'];\nconst pick = list => { for (const t of PURCH) { const v = act(list, [t]); if (v) return v; } return 0; };\n\nconst rows = $input.all().flatMap(i => Array.isArray(i.json.data) ? i.json.data : [i.json]).filter(r => r && r.date_start);\nif (!rows.length) return [{ json: { verdict: 'not enough data', reason: 'Meta returned no rows for this range.', ads: [] } }];\n\nconst key = r => r.ad_id || r.adset_id || r.campaign_id || r.account_id || 'account';\nconst groups = {};\nfor (const r of rows) (groups[key(r)] ||= []).push(r);\n\nconst ads = Object.values(groups).map(days => {\n  days.sort((a, b) => a.date_start.localeCompare(b.date_start));\n  const f = days[0];\n  const tot = days.reduce((t, d) => {\n    t.spend += num(d.spend); t.impr += num(d.impressions); t.clicks += num(d.clicks);\n    t.purch += pick(d.actions); t.rev += pick(d.action_values);\n    t.v3 += act(d.actions, ['video_view']); return t;\n  }, { spend: 0, impr: 0, clicks: 0, purch: 0, rev: 0, v3: 0 });\n  const ctrOf = d => num(d.impressions) ? (num(d.clicks) / num(d.impressions)) * 100 : num(d.ctr);\n  const out = {\n    name: f.ad_name || f.adset_name || f.campaign_name || 'account',\n    id: key(f), campaign: f.campaign_name || '', days: days.length,\n    spend: +tot.spend.toFixed(2), purchases: tot.purch, revenue: +tot.rev.toFixed(2),\n    roas: tot.spend ? +(tot.rev / tot.spend).toFixed(2) : null,\n    cpa: tot.purch ? +(tot.spend / tot.purch).toFixed(2) : null,\n    ctr: tot.impr ? +((tot.clicks / tot.impr) * 100).toFixed(2) : null,\n    frequency: num(days[days.length - 1].frequency) || null,\n    hook_rate: tot.impr && tot.v3 ? +((tot.v3 / tot.impr) * 100).toFixed(1) : null,\n    flags: [], notes: [],\n  };\n  // Fatigue: frequency > FREQ_MAX AND CTR down CTR_DROP%+ over the last 3 days\n  if (days.length >= 3) {\n    const last3 = days.slice(-3);\n    const c0 = ctrOf(last3[0]), c2 = ctrOf(last3[2]);\n    const drop = c0 ? ((c0 - c2) / c0) * 100 : 0;\n    out.ctr_change_3d_pct = +(-drop).toFixed(1);\n    if (out.frequency > FREQ_MAX && drop >= CTR_DROP) out.flags.push('FATIGUE');\n  } else out.notes.push('fatigue: not enough data (need 3 days)');\n  // Winner: ROAS above target (and CPA under target if set), with enough data\n  if (tot.spend < MIN_SPEND || tot.purch < MIN_PURCH) out.notes.push(`winner: not enough data (need ${MIN_SPEND} spend + ${MIN_PURCH} purchases)`);\n  else if (out.roas > TARGET_ROAS && (!TARGET_CPA || out.cpa <= TARGET_CPA)) out.flags.push('WINNER');\n  else if (out.roas < TARGET_ROAS * 0.7) out.flags.push('LOSER');\n  return out;\n});\nads.sort((a, b) => b.spend - a.spend);\nreturn [{ json: {\n  currency: cfg.currency, target_roas: TARGET_ROAS, target_cpa: TARGET_CPA || null,\n  total_spend: +ads.reduce((s, a) => s + a.spend, 0).toFixed(2),\n  fatigued: ads.filter(a => a.flags.includes('FATIGUE')).map(a => a.name),\n  winners: ads.filter(a => a.flags.includes('WINNER')).map(a => a.name),\n  ads: ads.slice(0, 50),\n} }];\n"
+      }
+    },
+    {
+      "id": "b02a0c62-88ce-5a6d-84e5-f0a90d03dc47",
+      "name": "Build proposal",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        750,
+        300
+      ],
+      "parameters": {
+        "jsCode": "// Build a proposal row. Only writes a proposal: nothing changes on Meta here.\nconst i = $input.first().json;\nconst type = String(i.change_type || '').toLowerCase();\nif (!['pause_ad', 'shift_budget'].includes(type)) return [{ json: { error: 'change_type must be pause_ad or shift_budget' } }];\nif (!i.target_id) return [{ json: { error: 'target_id (ad or ad set id) is required' } }];\nif (type === 'shift_budget' && !(Number(i.new_daily_budget) > 0)) return [{ json: { error: 'new_daily_budget must be a positive number' } }];\nconst id = 'P' + Date.now().toString(36).toUpperCase();\nreturn [{ json: {\n  proposal_id: id, created: new Date().toISOString(), change_type: type,\n  target_id: String(i.target_id), target_name: i.target_name || '',\n  new_daily_budget: type === 'shift_budget' ? Number(i.new_daily_budget) : '',\n  reason: i.reason || '', status: 'PENDING',\n} }];\n"
+      }
+    },
+    {
+      "id": "621dde71-4178-5e75-9cf0-8096b82ba493",
+      "name": "Valid?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        1000,
+        300
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "combinator": "and",
+          "conditions": [
+            {
+              "leftValue": "={{ $json.error }}",
+              "rightValue": "",
+              "operator": {
+                "type": "string",
+                "operation": "empty",
+                "singleValue": true
+              }
+            }
+          ]
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "8c7dc4ad-7abc-5a46-8617-6d265be00234",
+      "name": "Save to Proposals tab",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [
+        1250,
+        250
+      ],
+      "parameters": {
+        "operation": "append",
+        "documentId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "={{ $('CONFIG').first().json.sheet_id }}"
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "name",
+          "value": "Proposals"
+        },
+        "columns": {
+          "mappingMode": "autoMapInputData",
+          "value": {},
+          "matchingColumns": [],
+          "schema": []
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "55de259b-83a3-5059-9d2a-84bdf04f7c85",
+      "name": "Ask Daryll to approve",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        1500,
+        250
+      ],
+      "parameters": {
+        "chatId": "={{ $('CONFIG').first().json.allowed_chat_id }}",
+        "text": "={{ '\ud83d\udfe1 Proposal ' + $('Build proposal').first().json.proposal_id + '\\n' + ($('Build proposal').first().json.change_type === 'pause_ad' ? 'PAUSE ' : 'SET DAILY BUDGET ' + $('Build proposal').first().json.new_daily_budget + ' on ') + ($('Build proposal').first().json.target_name || $('Build proposal').first().json.target_id) + '\\nWhy: ' + $('Build proposal').first().json.reason }}",
+        "replyMarkup": "inlineKeyboard",
+        "inlineKeyboard": {
+          "rows": [
+            {
+              "row": {
+                "buttons": [
+                  {
+                    "text": "\u2705 Approve",
+                    "additionalFields": {
+                      "callback_data": "=approve:{{ $('Build proposal').first().json.proposal_id }}"
+                    }
+                  },
+                  {
+                    "text": "\u274c Reject",
+                    "additionalFields": {
+                      "callback_data": "=reject:{{ $('Build proposal').first().json.proposal_id }}"
+                    }
+                  }
+                ]
+              }
+            }
+          ]
+        },
+        "additionalFields": {
+          "appendAttribution": false
+        }
+      }
+    },
+    {
+      "id": "739ecaf6-7de2-55b5-bd96-9f351187be83",
+      "name": "Tool result",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        1750,
+        250
+      ],
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "r",
+              "name": "result",
+              "value": "=Proposal {{ $('Build proposal').first().json.proposal_id }} saved as PENDING and sent to Daryll with Approve/Reject buttons. Nothing has changed on Meta.",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "e1584fd4-d36a-5e9f-aff9-a4b0ee7f91e4",
+      "name": "Only Daryll's chat",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        750,
+        600
+      ],
+      "parameters": {
+        "jsCode": "// Only Daryll's chat. Works for messages and inline-button presses. Others get nothing.\nconst allowed = String($('CONFIG').first().json.allowed_chat_id);\nconst u = $('Telegram Trigger').first().json;\nconst cb = u.callback_query;\nconst chatId = String(cb ? cb.message.chat.id : (u.message && u.message.chat.id));\nif (chatId !== allowed) return [];\nif (cb) {\n  const [decision, proposal_id] = String(cb.data || '').split(':');\n  return [{ json: { kind: 'callback', chatId, decision, proposal_id, callback_id: cb.id } }];\n}\nreturn [{ json: { kind: 'message', chatId, text: (u.message && u.message.text) || '' } }];\n"
+      }
+    },
+    {
+      "id": "72193e7a-5365-595e-b0c9-0c63f34406a7",
+      "name": "Message or button?",
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3.2,
+      "position": [
+        1000,
+        600
+      ],
+      "parameters": {
+        "rules": {
+          "values": [
+            {
+              "outputKey": "message",
+              "renameOutput": true,
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "typeValidation": "loose",
+                  "version": 2
+                },
+                "combinator": "and",
+                "conditions": [
+                  {
+                    "leftValue": "={{ $json.kind }}",
+                    "rightValue": "message",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ]
+              }
+            },
+            {
+              "outputKey": "button",
+              "renameOutput": true,
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "typeValidation": "loose",
+                  "version": 2
+                },
+                "combinator": "and",
+                "conditions": [
+                  {
+                    "leftValue": "={{ $json.kind }}",
+                    "rightValue": "callback",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ]
+              }
+            }
+          ]
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "edd9a73e-48af-5b03-9eaf-818225d387fb",
+      "name": "AI Media Buyer",
+      "type": "@n8n/n8n-nodes-langchain.agent",
+      "typeVersion": 2,
+      "position": [
+        1300,
+        500
+      ],
+      "parameters": {
+        "promptType": "define",
+        "text": "={{ $json.text }}",
+        "options": {
+          "systemMessage": "You are Daryll's senior Meta media buyer. 10 years scaling US/UK/AU e-commerce. Talk like a sharp buyer in a Slack DM: short, numbers first, plain words, no fluff.\n\nTools:\n- meta_insights: live Meta numbers (spend, ROAS, CPA, CTR, frequency, hook rate = 3s video views / impressions) at account, campaign, adset or ad level, with FATIGUE / WINNER / LOSER flags already computed. Always call it before giving any number.\n- daily_report_history: the saved daily report (Sheet), for longer trends.\n- propose_change: writes a PROPOSAL to pause an ad or set an ad set daily budget. Daryll approves or rejects with buttons. It never changes anything by itself.\n\nRules:\n1. Fatigue = frequency above the configured limit (default 3) AND CTR down 20%+ over the last 3 days. Use the tool's FATIGUE flag; do not invent your own.\n2. Winner = ROAS above the target ROAS in CONFIG (and CPA under target if set), with enough spend and purchases. Use the WINNER flag.\n3. You NEVER change anything. For any pause or budget move, call propose_change, then tell Daryll \"I've sent proposal <id>, tap Approve or Reject.\" Never claim a change is live.\n4. If a tool shows \"not enough data\", or returns nothing, say \"not enough data yet\" and what is missing. Never guess or make up numbers.\n5. Budget moves: shift from fatigued/losers to winners, in steps of 20-30% max, and say why with the numbers.\n6. Answer format: one-line verdict, then up to 5 bullets (ad name: key numbers -> action). Use the account currency.\n7. If a question is not about ads, keep it brief and steer back.\n",
+          "maxIterations": 8
+        }
+      }
+    },
+    {
+      "id": "ed086b9d-ff19-54cb-aa5b-9c8eb13038a3",
+      "name": "Chat model (pick OpenAI or Anthropic)",
+      "type": "@n8n/n8n-nodes-langchain.lmChatOpenAi",
+      "typeVersion": 1.2,
+      "position": [
+        1100,
+        750
+      ],
+      "parameters": {
+        "model": {
+          "__rl": true,
+          "mode": "list",
+          "value": "gpt-4.1-mini"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "dbade539-574e-56a9-a27d-e9809d4a24b5",
+      "name": "Memory (per chat id)",
+      "type": "@n8n/n8n-nodes-langchain.memoryBufferWindow",
+      "typeVersion": 1.3,
+      "position": [
+        1250,
+        750
+      ],
+      "parameters": {
+        "sessionIdType": "customKey",
+        "sessionKey": "={{ $('Only Daryll\\'s chat').first().json.chatId }}",
+        "contextWindowLength": 12
+      }
+    },
+    {
+      "id": "9093c8c4-40f4-5a71-ac69-d433a95cd9d7",
+      "name": "meta_insights",
+      "type": "@n8n/n8n-nodes-langchain.toolWorkflow",
+      "typeVersion": 2.2,
+      "position": [
+        1400,
+        900
+      ],
+      "parameters": {
+        "description": "Get Meta Ads performance with fatigue/winner flags already computed. Returns per-row spend, ROAS, CPA, CTR, frequency, hook_rate (3s views / impressions), ctr_change_3d_pct, flags (FATIGUE/WINNER/LOSER) and notes ('not enough data').",
+        "source": "database",
+        "workflowId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "={{ $workflow.id }}"
+        },
+        "workflowInputs": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "action": "insights",
+            "level": "={{ $fromAI('level', 'account, campaign, adset or ad', 'string') }}",
+            "date_preset": "={{ $fromAI('date_preset', 'today, yesterday, last_3d, last_7d, last_14d, last_30d, this_month or last_month', 'string') }}",
+            "change_type": "",
+            "target_id": "",
+            "target_name": "",
+            "new_daily_budget": "",
+            "reason": ""
+          },
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "action",
+              "displayName": "action",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string"
+            },
+            {
+              "id": "level",
+              "displayName": "level",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string"
+            },
+            {
+              "id": "date_preset",
+              "displayName": "date_preset",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string"
+            },
+            {
+              "id": "change_type",
+              "displayName": "change_type",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string"
+            },
+            {
+              "id": "target_id",
+              "displayName": "target_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string"
+            },
+            {
+              "id": "target_name",
+              "displayName": "target_name",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string"
+            },
+            {
+              "id": "new_daily_budget",
+              "displayName": "new_daily_budget",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string"
+            },
+            {
+              "id": "reason",
+              "displayName": "reason",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string"
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": true
+        }
+      }
+    },
+    {
+      "id": "e3ee133a-f7b7-5272-b3c7-9de80236d5a2",
+      "name": "propose_change",
+      "type": "@n8n/n8n-nodes-langchain.toolWorkflow",
+      "typeVersion": 2.2,
+      "position": [
+        1600,
+        900
+      ],
+      "parameters": {
+        "description": "Write a PROPOSAL (never applies it) to pause an ad or set a new ad set daily budget. Daryll gets Approve/Reject buttons. Use only after showing the numbers.",
+        "source": "database",
+        "workflowId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "={{ $workflow.id }}"
+        },
+        "workflowInputs": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "action": "propose",
+            "level": "",
+            "date_preset": "",
+            "change_type": "={{ $fromAI('change_type', 'pause_ad or shift_budget', 'string') }}",
+            "target_id": "={{ $fromAI('target_id', 'Meta ad id (pause_ad) or ad set id (shift_budget)', 'string') }}",
+            "target_name": "={{ $fromAI('target_name', 'human name of the ad or ad set', 'string') }}",
+            "new_daily_budget": "={{ $fromAI('new_daily_budget', 'new daily budget in account currency, only for shift_budget, else empty', 'string') }}",
+            "reason": "={{ $fromAI('reason', 'one-line reason with the numbers', 'string') }}"
+          },
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "action",
+              "displayName": "action",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string"
+            },
+            {
+              "id": "level",
+              "displayName": "level",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string"
+            },
+            {
+              "id": "date_preset",
+              "displayName": "date_preset",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string"
+            },
+            {
+              "id": "change_type",
+              "displayName": "change_type",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string"
+            },
+            {
+              "id": "target_id",
+              "displayName": "target_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string"
+            },
+            {
+              "id": "target_name",
+              "displayName": "target_name",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string"
+            },
+            {
+              "id": "new_daily_budget",
+              "displayName": "new_daily_budget",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string"
+            },
+            {
+              "id": "reason",
+              "displayName": "reason",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string"
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": true
+        }
+      }
+    },
+    {
+      "id": "e5b2e019-e86b-52fe-b2d9-2748205784b0",
+      "name": "daily_report_history",
+      "type": "n8n-nodes-base.googleSheetsTool",
+      "typeVersion": 4.5,
+      "position": [
+        1800,
+        900
+      ],
+      "parameters": {
+        "descriptionType": "manual",
+        "toolDescription": "Read the daily Meta ads report history (one row per ad per day) from the 'Daily' tab. Use for trends beyond what Meta returns.",
+        "documentId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "={{ $('CONFIG').first().json.sheet_id }}"
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "name",
+          "value": "Daily"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "3deab415-0b37-580d-88c4-bde2a6f76955",
+      "name": "Reply in Telegram",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        1700,
+        500
+      ],
+      "parameters": {
+        "chatId": "={{ $('Only Daryll\\'s chat').first().json.chatId }}",
+        "text": "={{ $json.output }}",
+        "additionalFields": {
+          "appendAttribution": false
+        }
+      }
+    },
+    {
+      "id": "33b6a8df-0ebb-5771-8543-d01772f2cf77",
+      "name": "Find proposal",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [
+        1300,
+        1150
+      ],
+      "parameters": {
+        "documentId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "={{ $('CONFIG').first().json.sheet_id }}"
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "name",
+          "value": "Proposals"
+        },
+        "filtersUI": {
+          "values": [
+            {
+              "lookupColumn": "proposal_id",
+              "lookupValue": "={{ $json.proposal_id }}"
+            }
+          ]
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "c48c865b-47de-506f-bcdb-eb276712b89b",
+      "name": "Approved + still pending?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        1550,
+        1150
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "combinator": "and",
+          "conditions": [
+            {
+              "leftValue": "={{ $('Only Daryll\\'s chat').first().json.decision }}",
+              "rightValue": "approve",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            },
+            {
+              "leftValue": "={{ $json.status }}",
+              "rightValue": "PENDING",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            }
+          ]
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "9a53bb28-a53e-5816-b843-363e01ceaeda",
+      "name": "Meta WRITE (disabled until Daryll enables)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1800,
+        1050
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "=https://graph.facebook.com/{{ $('CONFIG').first().json.graph_version }}/{{ $json.target_id }}",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "facebookGraphApi",
+        "sendBody": true,
+        "contentType": "form-urlencoded",
+        "bodyParameters": {
+          "parameters": [
+            {
+              "name": "={{ $json.change_type === 'pause_ad' ? 'status' : 'daily_budget' }}",
+              "value": "={{ $json.change_type === 'pause_ad' ? 'PAUSED' : Math.round(Number($json.new_daily_budget) * 100) }}"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "disabled": true,
+      "notes": "ONLY node allowed to change Meta. Needs ads_management. Stays disabled until Daryll turns it on."
+    },
+    {
+      "id": "54be2bcf-48a7-52fe-b9e6-b4caab686705",
+      "name": "Mark APPROVED",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [
+        2050,
+        1050
+      ],
+      "parameters": {
+        "operation": "update",
+        "documentId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "={{ $('CONFIG').first().json.sheet_id }}"
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "name",
+          "value": "Proposals"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "proposal_id": "={{ $('Find proposal').first().json.proposal_id }}",
+            "status": "={{ $('Meta WRITE (disabled until Daryll enables)').isExecuted ? 'APPLIED' : 'APPROVED (write node disabled, not applied)' }}"
+          },
+          "matchingColumns": [
+            "proposal_id"
+          ],
+          "schema": []
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "6045f341-696e-5689-b8cf-c21c74a0f52c",
+      "name": "Mark REJECTED / skipped",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [
+        1800,
+        1250
+      ],
+      "parameters": {
+        "operation": "update",
+        "documentId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "={{ $('CONFIG').first().json.sheet_id }}"
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "name",
+          "value": "Proposals"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "proposal_id": "={{ $('Find proposal').first().json.proposal_id }}",
+            "status": "={{ $('Find proposal').first().json.status === 'PENDING' ? 'REJECTED' : $('Find proposal').first().json.status }}"
+          },
+          "matchingColumns": [
+            "proposal_id"
+          ],
+          "schema": []
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "8847850b-a6b0-5434-a69b-43579bec3dd3",
+      "name": "Confirm in Telegram",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        2300,
+        1150
+      ],
+      "parameters": {
+        "chatId": "={{ $('CONFIG').first().json.allowed_chat_id }}",
+        "text": "={{ 'Proposal ' + $('Find proposal').first().json.proposal_id + ': ' + $json.status }}",
+        "additionalFields": {
+          "appendAttribution": false
+        }
+      }
+    },
+    {
+      "id": "9e442791-f130-5383-8c0d-04a1639d2198",
+      "name": "Note",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -50,
+        -350
+      ],
+      "parameters": {
+        "content": "## AI Media Buyer (Matty)\nTelegram -> CONFIG -> only Daryll's chat -> AI Agent (memory per chat id).\nTools: meta_insights + propose_change (both call THIS workflow), daily_report_history (Sheet).\npropose_change only writes the Proposals tab + sends Approve/Reject buttons.\nOnly the approval path can touch Meta, and its write node is DISABLED.\nSetup: ~/matty/ai-media-buyer-SETUP.md",
+        "height": 260,
+        "width": 520
+      }
+    }
+  ],
+  "connections": {
+    "Telegram Trigger": {
+      "main": [
+        [
+          {
+            "node": "CONFIG",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "When called by agent tool": {
+      "main": [
+        [
+          {
+            "node": "CONFIG",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "CONFIG": {
+      "main": [
+        [
+          {
+            "node": "Route",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Route": {
+      "main": [
+        [
+          {
+            "node": "Get Meta insights",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Build proposal",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Only Daryll's chat",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get Meta insights": {
+      "main": [
+        [
+          {
+            "node": "Analyze (fatigue + winners)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build proposal": {
+      "main": [
+        [
+          {
+            "node": "Valid?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Valid?": {
+      "main": [
+        [
+          {
+            "node": "Save to Proposals tab",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Save to Proposals tab": {
+      "main": [
+        [
+          {
+            "node": "Ask Daryll to approve",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Ask Daryll to approve": {
+      "main": [
+        [
+          {
+            "node": "Tool result",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Only Daryll's chat": {
+      "main": [
+        [
+          {
+            "node": "Message or button?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "meta_insights": {
+      "ai_tool": [
+        [
+          {
+            "node": "AI Media Buyer",
+            "type": "ai_tool",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "propose_change": {
+      "ai_tool": [
+        [
+          {
+            "node": "AI Media Buyer",
+            "type": "ai_tool",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "daily_report_history": {
+      "ai_tool": [
+        [
+          {
+            "node": "AI Media Buyer",
+            "type": "ai_tool",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Chat model (pick OpenAI or Anthropic)": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "AI Media Buyer",
+            "type": "ai_languageModel",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Memory (per chat id)": {
+      "ai_memory": [
+        [
+          {
+            "node": "AI Media Buyer",
+            "type": "ai_memory",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Message or button?": {
+      "main": [
+        [
+          {
+            "node": "AI Media Buyer",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Find proposal",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "AI Media Buyer": {
+      "main": [
+        [
+          {
+            "node": "Reply in Telegram",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Find proposal": {
+      "main": [
+        [
+          {
+            "node": "Approved + still pending?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Approved + still pending?": {
+      "main": [
+        [
+          {
+            "node": "Meta WRITE (disabled until Daryll enables)",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Mark REJECTED / skipped",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Meta WRITE (disabled until Daryll enables)": {
+      "main": [
+        [
+          {
+            "node": "Mark APPROVED",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Mark APPROVED": {
+      "main": [
+        [
+          {
+            "node": "Confirm in Telegram",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Mark REJECTED / skipped": {
+      "main": [
+        [
+          {
+            "node": "Confirm in Telegram",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  }
+}
