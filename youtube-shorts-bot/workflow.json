@@ -1,0 +1,2213 @@
+{
+  "name": "YouTube Shorts Bot (Telegram → Clips → Review → YouTube)",
+  "nodes": [
+    {
+      "parameters": {
+        "updates": [
+          "message",
+          "callback_query"
+        ],
+        "additionalFields": {}
+      },
+      "id": "6718b1fb-b671-43dc-ae5a-79308324314f",
+      "name": "Telegram Trigger",
+      "type": "n8n-nodes-base.telegramTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        -752,
+        128
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const u = $json;\nconst m = u.message ?? u.callback_query?.message;\nconst chatId = m?.chat?.id;\nif (!chatId) return [{json:{kind:'ignore'}}];\nif (u.callback_query) {\n  return [{json:{kind:'choice', chatId, queryId:u.callback_query.id, choice:u.callback_query.data ?? ''}}];\n}\nconst msg = u.message ?? {};\nconst video = msg.video ?? (msg.document?.mime_type?.startsWith('video/') ? msg.document : undefined);\nif (video) return [{json:{kind:'video', chatId, fileId:video.file_id, fileName:msg.document?.file_name ?? video.file_name ?? 'telegram-video', fileSize:video.file_size ?? 0}}];\nif (msg.text === '/start' || msg.text === '/help') return [{json:{kind:'help',chatId}}];\nif (msg.text) return [{json:{kind:'text',chatId,text:msg.text}}];\nreturn [{json:{kind:'other',chatId}}];"
+      },
+      "id": "ee3819c3-1319-47a3-8662-92eac73ce4cb",
+      "name": "Classify Telegram update",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -512,
+        128
+      ]
+    },
+    {
+      "parameters": {
+        "rules": {
+          "values": [
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "leftValue": "={{$json.kind}}",
+                    "rightValue": "video",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    },
+                    "id": "33919c53-8df7-433e-ae70-b48bbef24da0"
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "video"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "leftValue": "={{$json.kind}}",
+                    "rightValue": "choice",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    },
+                    "id": "1c89d200-c8b9-4dfc-8fb1-e8d6ca38ee8e"
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "choice"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "leftValue": "={{$json.kind}}",
+                    "rightValue": "help",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    },
+                    "id": "8ac346e7-1618-45d3-94c5-8a796d7d3cf9"
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "help"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "leftValue": "={{$json.kind}}",
+                    "rightValue": "text",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    },
+                    "id": "aeec1514-6bbd-49e4-99e7-6124b990bc6e"
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "text"
+            }
+          ]
+        },
+        "options": {
+          "fallbackOutput": "extra"
+        }
+      },
+      "id": "c788b892-8ff6-4b9b-ac09-42a5ca765046",
+      "name": "Route update",
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3.2,
+      "position": [
+        -272,
+        128
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "leftValue": "={{$json.fileSize}}",
+              "rightValue": 20971520,
+              "operator": {
+                "type": "number",
+                "operation": "lte"
+              },
+              "id": "c11ced58-3b6d-4562-93bb-90ff8f39517c"
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "86dafd1d-3570-4cae-b916-10b0a10cfd37",
+      "name": "Within Telegram bot download limit?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        -32,
+        -80
+      ]
+    },
+    {
+      "parameters": {
+        "chatId": "={{$('Classify Telegram update').item.json.chatId}}",
+        "text": "={{'Video received: ' + $json.fileName + ' (' + Math.ceil($json.fileSize / 1048576) + ' MB). Choose how to make Shorts:'}}",
+        "replyMarkup": "inlineKeyboard",
+        "inlineKeyboard": {
+          "rows": [
+            {
+              "row": {
+                "buttons": [
+                  {
+                    "text": "A · Find highlights",
+                    "additionalFields": {
+                      "callback_data": "mode_a"
+                    }
+                  },
+                  {
+                    "text": "B · Split into clips",
+                    "additionalFields": {
+                      "callback_data": "mode_b"
+                    }
+                  },
+                  {
+                    "text": "C · Full vertical",
+                    "additionalFields": {
+                      "callback_data": "mode_c"
+                    }
+                  }
+                ]
+              }
+            }
+          ]
+        },
+        "additionalFields": {}
+      },
+      "id": "4a82df95-f5a9-49aa-92db-f2a63b6ad39f",
+      "name": "Confirm video and show options",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        224,
+        -160
+      ]
+    },
+    {
+      "parameters": {
+        "chatId": "={{$json.chatId}}",
+        "text": "I received this video, but it is over the Telegram Bot API's standard 20 MB download limit. This intake workflow cannot download/process it yet. Use a smaller file or we can add a local Bot API server / upload page in a later stage.",
+        "additionalFields": {}
+      },
+      "id": "ba039b65-5f0b-4571-a73f-67fc12942ea7",
+      "name": "Explain Telegram file limit",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        448,
+        16
+      ]
+    },
+    {
+      "parameters": {
+        "resource": "callback",
+        "queryId": "={{$json.queryId}}",
+        "additionalFields": {}
+      },
+      "id": "87bfcbfd-f650-4fa8-861f-f65cfe313a9c",
+      "name": "Acknowledge button click",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        -32,
+        208
+      ]
+    },
+    {
+      "parameters": {
+        "chatId": "={{$(\"Classify Telegram update\").item.json.chatId}}",
+        "text": "={{ ($('Classify Telegram update').item.json.choice === 'mode_a' ? 'Option A selected: find highlights and create multiple Shorts.' : $('Classify Telegram update').item.json.choice === 'mode_b' ? 'Option B selected: split into 30–60 second clips.' : 'Option C selected: convert the full video to vertical when suitable.') + ($('HTTP Request').item.json.processing === 'queued' ? ' Processing has started.' : ' Selection saved. To start processing, add a Gemini API key to the local .env file and restart shorts-processor.') }}",
+        "additionalFields": {}
+      },
+      "id": "1298637a-a6e3-43e2-94b5-5d3b22fdbf4b",
+      "name": "Confirm selected mode",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        448,
+        208
+      ]
+    },
+    {
+      "parameters": {
+        "chatId": "={{ $('Classify Telegram update').item.json.chatId || $json.chatId }}",
+        "text": "Send me a video to begin. For this first stage, the file must be no larger than 20 MB for the standard Telegram Bot API download. Once received, I will show the three processing options.",
+        "additionalFields": {}
+      },
+      "id": "7b4b3d21-2448-4093-83a5-7738bccf7a61",
+      "name": "Help / unsupported message",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        224,
+        416
+      ]
+    },
+    {
+      "parameters": {
+        "resource": "file",
+        "fileId": "={{$json.fileId}}",
+        "additionalFields": {}
+      },
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        48,
+        48
+      ],
+      "id": "3c9d1790-1d3a-45b5-b41a-2183c56945d9",
+      "name": "Get a file"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "http://shorts-processor:8090/jobs/select-mode",
+        "sendBody": true,
+        "bodyParameters": {
+          "parameters": [
+            {
+              "name": "chat_id",
+              "value": "={{ String($node[\"Classify Telegram update\"].json.chatId) }}"
+            },
+            {
+              "name": "mode",
+              "value": "={{ $node[\"Classify Telegram update\"].json.choice }}"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        192,
+        208
+      ],
+      "id": "bbcb2937-657e-48ea-b995-33f8f15c3267",
+      "name": "HTTP Request"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "http://shorts-processor:8090/jobs",
+        "sendBody": true,
+        "contentType": "multipart-form-data",
+        "bodyParameters": {
+          "parameters": [
+            {
+              "name": "chat_id",
+              "value": "={{ String($node[\"Classify Telegram update\"].json.chatId) }}"
+            },
+            {
+              "parameterType": "formBinaryData",
+              "name": "video",
+              "inputDataFieldName": "data"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        272,
+        48
+      ],
+      "id": "74204606-422e-4cbd-82a2-1801202a1450",
+      "name": "HTTP Request1"
+    },
+    {
+      "parameters": {
+        "jsCode": "return [{json:{job_id:$json.job_id,polls:0}}];"
+      },
+      "id": "9d38d1ac-9c98-4dd5-a2d8-c03e8cf06466",
+      "name": "Initialize polling",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        224,
+        688
+      ]
+    },
+    {
+      "parameters": {
+        "amount": 10
+      },
+      "id": "75ad2b86-0916-49e7-9c75-9846a46271a9",
+      "name": "Wait before checking job",
+      "type": "n8n-nodes-base.wait",
+      "typeVersion": 1.1,
+      "position": [
+        448,
+        688
+      ]
+    },
+    {
+      "parameters": {
+        "url": "={{'http://shorts-processor:8090/jobs/'+$json.job_id+'?polls='+$json.polls}}",
+        "options": {}
+      },
+      "id": "3c6afd1c-eac3-495a-b4a6-c8955e760857",
+      "name": "Get processing job",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        656,
+        688
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const j=$json; const polls=(j._polls||0)+1; const route=(j.status==='preview_ready'?'ready':j.status==='failed'?'failed':polls>=60?'timeout':'pending'); return [{json:{route,job_id:j.id,polls,job:j}}];"
+      },
+      "id": "0c95ba5c-c417-4778-96f5-da5293af05a7",
+      "name": "Classify processing result",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        864,
+        688
+      ]
+    },
+    {
+      "parameters": {
+        "rules": {
+          "values": [
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "leftValue": "={{$json.route}}",
+                    "rightValue": "pending",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    },
+                    "id": "f95ec968-2529-42ec-9748-77e75d7f4a8a"
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "pending"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "leftValue": "={{$json.route}}",
+                    "rightValue": "ready",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    },
+                    "id": "d7b2f5ce-91af-40d7-8ae9-a598a1df2398"
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "ready"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "leftValue": "={{$json.route}}",
+                    "rightValue": "failed",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    },
+                    "id": "57b0ae98-3c67-4bc7-8617-2b88eb1cb034"
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "failed"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "leftValue": "={{$json.route}}",
+                    "rightValue": "timeout",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    },
+                    "id": "658db0d1-5055-4abf-8bfd-d504d5d850b1"
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "timeout"
+            }
+          ]
+        },
+        "options": {
+          "fallbackOutput": "extra"
+        }
+      },
+      "id": "ef83b09e-848e-44f6-848a-a6dd7839c611",
+      "name": "Route processing result",
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3.2,
+      "position": [
+        1088,
+        688
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const j=$json.job; return (j.shorts||[]).map(short=>({json:{job_id:j.id,chat_id:j.chat_id,short}}));"
+      },
+      "id": "0bea3a75-3a15-45fe-a567-a92b486aad65",
+      "name": "Split rendered Shorts",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1296,
+        816
+      ]
+    },
+    {
+      "parameters": {
+        "url": "={{'http://shorts-processor:8090/jobs/'+$json.job_id+'/shorts/'+$json.short.id+'/file}}",
+        "options": {
+          "response": {
+            "response": {
+              "responseFormat": "file"
+            }
+          }
+        }
+      },
+      "id": "8c75fb08-b023-4304-b2a3-16e1a902fa26",
+      "name": "Download rendered Short",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        1520,
+        816
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "sendVideo",
+        "chatId": "={{$('Split rendered Shorts').item.json.chat_id}}",
+        "binaryData": true,
+        "replyMarkup": "inlineKeyboard",
+        "inlineKeyboard": {
+          "rows": [
+            {
+              "row": {
+                "buttons": [
+                  {
+                    "text": "✅ Approve & upload privately",
+                    "additionalFields": {
+                      "callback_data": "={{'approve:'+$('Split rendered Shorts').item.json.job_id+':'+$('Split rendered Shorts').item.json.short.id}}"
+                    }
+                  },
+                  {
+                    "text": "❌ Reject",
+                    "additionalFields": {
+                      "callback_data": "={{'reject:'+$('Split rendered Shorts').item.json.job_id+':'+$('Split rendered Shorts').item.json.short.id}}"
+                    }
+                  },
+                  {
+                    "text": "✏️ Edit title",
+                    "additionalFields": {
+                      "callback_data": "={{'edit:'+$('Split rendered Shorts').item.json.job_id+':'+$('Split rendered Shorts').item.json.short.id}}"
+                    }
+                  }
+                ]
+              }
+            }
+          ]
+        },
+        "additionalFields": {
+          "caption": "={{('Preview: '+$('Split rendered Shorts').item.json.short.title+'\\n\\n'+$('Split rendered Shorts').item.json.short.description+'\\n'+$('Split rendered Shorts').item.json.short.hashtags.join(' ')).slice(0,950)}}"
+        }
+      },
+      "id": "5ca26a1e-3fe1-481f-b8a8-156650138017",
+      "name": "Send preview for review",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        1760,
+        816
+      ]
+    },
+    {
+      "parameters": {
+        "chatId": "={{$('Classify Telegram update').item.json.chatId}}",
+        "text": "={{\"Processing failed: \"+$json.job.error}}",
+        "additionalFields": {}
+      },
+      "id": "1cf6ace3-c02c-4037-8b6a-7582d6c79b5b",
+      "name": "Processing failed",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        1312,
+        976
+      ]
+    },
+    {
+      "parameters": {
+        "chatId": "={{$('Classify Telegram update').item.json.chatId}}",
+        "text": "Processing is taking longer than expected. Check the worker and try again later.",
+        "additionalFields": {}
+      },
+      "id": "13c17115-4be1-4a9b-b412-227742fad8e9",
+      "name": "Processing timed out",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        1312,
+        1088
+      ]
+    },
+    {
+      "parameters": {
+        "rules": {
+          "values": [
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "leftValue": "={{ $('Classify Telegram update').item.json.choice.split(':')[0] }}",
+                    "rightValue": "mode_a",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    },
+                    "id": "52332603-283a-4e20-9b46-543a93354885"
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "mode_a"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "leftValue": "={{ $('Classify Telegram update').item.json.choice.split(':')[0] }}",
+                    "rightValue": "mode_b",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    },
+                    "id": "ee90190f-f296-415f-b97a-b073ba4e327a"
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "mode_b"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "leftValue": "={{ $('Classify Telegram update').item.json.choice.split(':')[0] }}",
+                    "rightValue": "mode_c",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    },
+                    "id": "2bd2151a-9335-4c82-9ac7-e1abf45685e9"
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "mode_c"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "leftValue": "={{ $('Classify Telegram update').item.json.choice.split(':')[0] }}",
+                    "rightValue": "approve",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    },
+                    "id": "42ae1fe7-ae53-4227-8345-91f03909fb23"
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "approve"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "leftValue": "={{ $('Classify Telegram update').item.json.choice.split(':')[0] }}",
+                    "rightValue": "reject",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    },
+                    "id": "a913ada3-160f-47f4-9009-e60a963557e4"
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "reject"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "leftValue": "={{ $('Classify Telegram update').item.json.choice.split(':')[0] }}",
+                    "rightValue": "edit",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    },
+                    "id": "894b23b3-48c3-492c-bff4-8aa5a97bf252"
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "edit"
+            }
+          ]
+        },
+        "options": {
+          "fallbackOutput": "extra"
+        }
+      },
+      "id": "d093b496-ffb3-4e65-9cf2-7fdc58be54ee",
+      "name": "Route callback action",
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3.2,
+      "position": [
+        304,
+        432
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{'http://shorts-processor:8090/jobs/'+$('Classify Telegram update').item.json.choice.split(':')[1]+'/shorts/'+$('Classify Telegram update').item.json.choice.split(':')[2]+'/decision}}",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ {decision:'approved',chat_id:String($('Classify Telegram update').item.json.chatId)} }}",
+        "options": {}
+      },
+      "id": "aec3fb2d-ab58-4bba-a255-f3789a968fc9",
+      "name": "Record approval",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        560,
+        928
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{'http://shorts-processor:8090/jobs/'+$('Classify Telegram update').item.json.choice.split(':')[1]+'/shorts/'+$('Classify Telegram update').item.json.choice.split(':')[2]+'/decision}}",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ {decision:'rejected',chat_id:String($('Classify Telegram update').item.json.chatId)} }}",
+        "options": {}
+      },
+      "id": "a87ddbdd-b708-40df-9170-861da96a1d1c",
+      "name": "Record rejection",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        560,
+        1088
+      ]
+    },
+    {
+      "parameters": {
+        "chatId": "={{$('Classify Telegram update').item.json.chatId}}",
+        "text": "={{'Uploaded privately to YouTube: '+$json.youtube_url}}",
+        "additionalFields": {}
+      },
+      "id": "32ee8769-24a4-412a-9626-2306adaa15b7",
+      "name": "Approval status reply",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        784,
+        928
+      ]
+    },
+    {
+      "parameters": {
+        "chatId": "={{$('Classify Telegram update').item.json.chatId}}",
+        "text": "This Short was rejected and marked in the job.",
+        "additionalFields": {}
+      },
+      "id": "ff4c4f76-5b28-4bbc-b0bd-c3fa6a80f4d8",
+      "name": "Rejection status reply",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        784,
+        1088
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{'http://shorts-processor:8090/jobs/'+$('Classify Telegram update').item.json.choice.split(':')[1]+'/shorts/'+$('Classify Telegram update').item.json.choice.split(':')[2]+'/edit-request}}",
+        "options": {}
+      },
+      "id": "3ec5d4a0-c093-4e7f-b2e4-c0f44c253b1a",
+      "name": "Request title edit",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        560,
+        1232
+      ]
+    },
+    {
+      "parameters": {
+        "chatId": "={{$('Classify Telegram update').item.json.chatId}}",
+        "text": "Reply with the new title (up to 100 characters). I will update the preview.",
+        "additionalFields": {}
+      },
+      "id": "149ae5cd-d70e-482f-a6bc-62954444662b",
+      "name": "Ask for replacement title",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        784,
+        1232
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "http://shorts-processor:8090/edits/apply",
+        "options": {}
+      },
+      "id": "5fc1d2a4-c920-462e-854a-7b330ef15d0b",
+      "name": "Apply title edit",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        304,
+        1488
+      ]
+    },
+    {
+      "parameters": {
+        "chatId": "={{$('Classify Telegram update').item.json.chatId}}",
+        "text": "={{$json.status === 'no_pending_edit' ? 'There is no title edit pending. Tap Edit title on a preview first.' : 'Updated title to: '+$json.title}}",
+        "additionalFields": {}
+      },
+      "id": "26afeaed-1978-47be-9f7b-7690e9812fe7",
+      "name": "Title edit confirmation",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        560,
+        1488
+      ]
+    },
+    {
+      "parameters": {
+        "url": "={{'http://shorts-processor:8090/jobs/'+$('Classify Telegram update').item.json.choice.split(':')[1]+'/shorts/'+$('Classify Telegram update').item.json.choice.split(':')[2]+'/file}}",
+        "options": {
+          "response": {
+            "response": {
+              "responseFormat": "file"
+            }
+          }
+        }
+      },
+      "id": "e03053c5-1ea8-4f11-b9e6-d85a79f95d12",
+      "name": "Download approved Short",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        1056,
+        1168
+      ],
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "resource": "video",
+        "operation": "upload",
+        "title": "={{$('Record approval').item.json.title}}",
+        "regionCode": "PH",
+        "categoryId": "=24",
+        "options": {
+          "description": "={{[$('Record approval').item.json.description,($('Record approval').item.json.hashtags||[]).join(' ')].filter(Boolean).join('\\n\\n').slice(0,4900)}}",
+          "notifySubscribers": false,
+          "privacyStatus": "public",
+          "tags": "={{($('Record approval').item.json.hashtags||[]).map(t=>String(t).replace(/^#/,'')).join(',')}}"
+        }
+      },
+      "id": "e651ea2d-b368-4a64-99b3-616be3945fe8",
+      "name": "Upload Short to YouTube (Private)",
+      "type": "n8n-nodes-base.youTube",
+      "typeVersion": 1,
+      "position": [
+        1280,
+        1168
+      ],
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{'http://shorts-processor:8090/jobs/'+$('Classify Telegram update').item.json.choice.split(':')[1]+'/shorts/'+$('Classify Telegram update').item.json.choice.split(':')[2]+'/decision}}",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ {decision:'published',chat_id:String($('Classify Telegram update').item.json.chatId),youtube_url:'https://www.youtube.com/watch?v='+$json.id} }}",
+        "options": {}
+      },
+      "id": "9db0a514-f11f-49a4-a6ae-8a36a346ec0d",
+      "name": "Mark Short published",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        1504,
+        1168
+      ],
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{'http://shorts-processor:8090/jobs/'+$('Classify Telegram update').item.json.choice.split(':')[1]+'/shorts/'+$('Classify Telegram update').item.json.choice.split(':')[2]+'/decision}}",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ {decision:'upload_failed',chat_id:String($('Classify Telegram update').item.json.chatId)} }}",
+        "options": {}
+      },
+      "id": "5cc67bd1-26f4-4a01-83c8-308b101a29da",
+      "name": "Restore preview after upload failure",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        1504,
+        1360
+      ]
+    },
+    {
+      "parameters": {
+        "chatId": "={{$('Classify Telegram update').item.json.chatId}}",
+        "text": "The YouTube upload did not finish. Your preview is still available; check the n8n execution error and try again after fixing it.",
+        "additionalFields": {}
+      },
+      "id": "3f44d1ea-4e73-487c-a138-decc5c0bb959",
+      "name": "Tell user upload failed",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        1744,
+        1360
+      ]
+    },
+    {
+      "parameters": {
+        "chatId": "={{$('Classify Telegram update').item.json.chatId}}",
+        "text": "YouTube accepted the private upload, but I could not save the link in the job. Do not tap upload again; check YouTube Studio and the n8n execution.",
+        "additionalFields": {}
+      },
+      "id": "33906014-65e4-4b97-afea-03695e2231cb",
+      "name": "Tell user publishing record failed",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        1744,
+        1504
+      ]
+    },
+    {
+      "parameters": {
+        "chatId": "={{$('Split rendered Shorts1').item.json.chat_id}}",
+        "text": "={{'Uploaded privately to YouTube: ' + $('Split rendered Shorts1').item.json.short.title + '\\nhttps://youtu.be/' + $json.id}}",
+        "additionalFields": {}
+      },
+      "id": "b8655d02-5b06-4799-b605-310b65a41cc9",
+      "name": "Confirm private YouTube upload",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        2752,
+        1296
+      ]
+    },
+    {
+      "parameters": {
+        "chatId": "={{$('Classify Telegram update1').item.json.chatId}}",
+        "text": "YouTube upload failed. Check the latest n8n execution for the upload node error.",
+        "additionalFields": {}
+      },
+      "id": "e5f7dc70-3cff-4b53-99bb-a69ac5111a17",
+      "name": "Report YouTube upload failure",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        2752,
+        1504
+      ]
+    },
+    {
+      "parameters": {
+        "updates": [
+          "message"
+        ],
+        "additionalFields": {}
+      },
+      "id": "0928d314-c86f-497c-bd2e-ab13684aa8d2",
+      "name": "Telegram Trigger1",
+      "type": "n8n-nodes-base.telegramTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        224,
+        608
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const u = $json;\nconst m = u.message ?? u.callback_query?.message;\nconst chatId = m?.chat?.id;\nif (!chatId) return [{json:{kind:'ignore'}}];\nif (u.callback_query) {\n  return [{json:{kind:'choice', chatId, queryId:u.callback_query.id, choice:u.callback_query.data ?? ''}}];\n}\nconst msg = u.message ?? {};\nconst video = msg.video ?? (msg.document?.mime_type?.startsWith('video/') ? msg.document : undefined);\nif (video) return [{json:{kind:'video', chatId, fileId:video.file_id, fileName:msg.document?.file_name ?? video.file_name ?? 'telegram-video', fileSize:video.file_size ?? 0}}];\nif (msg.text === '/start' || msg.text === '/help') return [{json:{kind:'help',chatId}}];\nif (msg.text) return [{json:{kind:'text',chatId,text:msg.text}}];\nreturn [{json:{kind:'other',chatId}}];"
+      },
+      "id": "e9314c50-88ba-4781-9b71-88edac44cc01",
+      "name": "Classify Telegram update1",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        464,
+        608
+      ]
+    },
+    {
+      "parameters": {
+        "rules": {
+          "values": [
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "leftValue": "={{$json.kind}}",
+                    "rightValue": "video",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    },
+                    "id": "33919c53-8df7-433e-ae70-b48bbef24da0"
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "video"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "leftValue": "={{$json.kind}}",
+                    "rightValue": "help",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    },
+                    "id": "8ac346e7-1618-45d3-94c5-8a796d7d3cf9"
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "help"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "leftValue": "={{$json.kind}}",
+                    "rightValue": "text",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    },
+                    "id": "aeec1514-6bbd-49e4-99e7-6124b990bc6e"
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "text"
+            }
+          ]
+        },
+        "options": {
+          "fallbackOutput": "extra"
+        }
+      },
+      "id": "da98493f-de30-4616-a9c3-5d3c11f87f9b",
+      "name": "Route update1",
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3.2,
+      "position": [
+        704,
+        608
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "leftValue": "={{$json.fileSize}}",
+              "rightValue": 20971520,
+              "operator": {
+                "type": "number",
+                "operation": "lte"
+              },
+              "id": "c11ced58-3b6d-4562-93bb-90ff8f39517c"
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "e1113c79-83d4-4be5-92a3-dc953c529884",
+      "name": "Within Telegram bot download limit?1",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        944,
+        400
+      ]
+    },
+    {
+      "parameters": {
+        "chatId": "={{$json.chatId}}",
+        "text": "I received this video, but it is over the Telegram Bot API's standard 20 MB download limit. This intake workflow cannot download/process it yet. Use a smaller file or we can add a local Bot API server / upload page in a later stage.",
+        "additionalFields": {}
+      },
+      "id": "3c5dcec6-5f54-4018-8047-98ac4d0efc8d",
+      "name": "Explain Telegram file limit1",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        1424,
+        496
+      ]
+    },
+    {
+      "parameters": {
+        "resource": "file",
+        "fileId": "={{$json.fileId}}",
+        "additionalFields": {}
+      },
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        1024,
+        528
+      ],
+      "id": "fd82f8f8-5684-4823-a18f-3f1df994b58c",
+      "name": "Get a file1"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "http://shorts-processor:8090/jobs",
+        "sendBody": true,
+        "contentType": "multipart-form-data",
+        "bodyParameters": {
+          "parameters": [
+            {
+              "name": "chat_id",
+              "value": "={{ String($node[\"Classify Telegram update1\"].json.chatId) }}"
+            },
+            {
+              "parameterType": "formBinaryData",
+              "name": "video",
+              "inputDataFieldName": "data"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        1248,
+        528
+      ],
+      "id": "7e2a7423-3e03-4497-ac4b-e59f1c1b34b7",
+      "name": "HTTP Request2"
+    },
+    {
+      "parameters": {
+        "chatId": "={{$('Classify Telegram update1').item.json.chatId}}",
+        "text": "={{'Got ' + $('Classify Telegram update1').item.json.fileName + '. I’m converting it to vertical, generating captions, and uploading it privately to YouTube. This mode supports videos up to 3 minutes.'}}",
+        "additionalFields": {}
+      },
+      "id": "6f3aeaef-468e-43ce-84d1-d0f18e974ef1",
+      "name": "Confirm video and show options1",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        1200,
+        320
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "http://shorts-processor:8090/jobs/select-mode",
+        "sendBody": true,
+        "bodyParameters": {
+          "parameters": [
+            {
+              "name": "chat_id",
+              "value": "={{ String($node[\"Classify Telegram update1\"].json.chatId) }}"
+            },
+            {
+              "name": "mode",
+              "value": "mode_c"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        1168,
+        688
+      ],
+      "id": "c36c5f9b-2d2d-4525-a48d-b20cc6cb64de",
+      "name": "HTTP Request3"
+    },
+    {
+      "parameters": {
+        "jsCode": "const r=$('HTTP Request3').item.json; return [{json:{job_id:r.job_id,polls:0}}];"
+      },
+      "id": "c0d1f3a7-f2a8-49d2-8122-f5d0b1b4a7b8",
+      "name": "Initialize polling1",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1200,
+        1168
+      ]
+    },
+    {
+      "parameters": {
+        "amount": 10
+      },
+      "id": "67003863-5f53-4123-bca4-e48d4630d2a5",
+      "name": "Wait before checking job1",
+      "type": "n8n-nodes-base.wait",
+      "typeVersion": 1.1,
+      "position": [
+        1424,
+        1168
+      ]
+    },
+    {
+      "parameters": {
+        "url": "={{'http://shorts-processor:8090/jobs/'+$json.job_id+'?polls='+$json.polls}}",
+        "options": {}
+      },
+      "id": "445c24ce-43b8-49a4-a5ff-c3945dfe37a2",
+      "name": "Get processing job1",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        1632,
+        1168
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const j=$json; const polls=(j._polls||0)+1; const route=(j.status==='preview_ready'?'ready':j.status==='failed'?'failed':polls>=60?'timeout':'pending'); return [{json:{route,job_id:j.id,polls,job:j}}];"
+      },
+      "id": "69313ba1-c528-4a12-b9f4-c331348092b6",
+      "name": "Classify processing result1",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1840,
+        1168
+      ]
+    },
+    {
+      "parameters": {
+        "rules": {
+          "values": [
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "leftValue": "={{$json.route}}",
+                    "rightValue": "pending",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    },
+                    "id": "f95ec968-2529-42ec-9748-77e75d7f4a8a"
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "pending"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "leftValue": "={{$json.route}}",
+                    "rightValue": "ready",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    },
+                    "id": "d7b2f5ce-91af-40d7-8ae9-a598a1df2398"
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "ready"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "leftValue": "={{$json.route}}",
+                    "rightValue": "failed",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    },
+                    "id": "57b0ae98-3c67-4bc7-8617-2b88eb1cb034"
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "failed"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "leftValue": "={{$json.route}}",
+                    "rightValue": "timeout",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    },
+                    "id": "658db0d1-5055-4abf-8bfd-d504d5d850b1"
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "timeout"
+            }
+          ]
+        },
+        "options": {
+          "fallbackOutput": "extra"
+        }
+      },
+      "id": "a41ffa09-dda5-48b7-b15c-bf3069c65b9a",
+      "name": "Route processing result1",
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3.2,
+      "position": [
+        2064,
+        1168
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const j=$json.job; return (j.shorts||[]).map(short=>({json:{job_id:j.id,chat_id:j.chat_id,short}}));"
+      },
+      "id": "8fbbc054-28d4-4c2d-90bb-29fc396f31e8",
+      "name": "Split rendered Shorts1",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2272,
+        1296
+      ]
+    },
+    {
+      "parameters": {
+        "url": "={{'http://shorts-processor:8090/jobs/'+$json.job_id+'/shorts/'+$json.short.id+'/file}}",
+        "options": {
+          "response": {
+            "response": {
+              "responseFormat": "file"
+            }
+          }
+        }
+      },
+      "id": "b2b01d7f-2dfb-4f70-83d8-faa6e3a603f7",
+      "name": "Download rendered Short1",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        2496,
+        1296
+      ]
+    },
+    {
+      "parameters": {
+        "resource": "video",
+        "operation": "upload",
+        "title": "={{$('Split rendered Shorts1').item.json.short.title}}",
+        "options": {
+          "description": "={{[$('Split rendered Shorts1').item.json.short.description,($('Split rendered Shorts1').item.json.short.hashtags||[]).join(' ')].filter(Boolean).join('\\n\\n').slice(0,4900)}}",
+          "notifySubscribers": false,
+          "privacyStatus": "private",
+          "tags": "={{($('Split rendered Shorts1').item.json.short.hashtags||[]).map(t=>String(t).replace(/^#/,'')).join(',')}}"
+        }
+      },
+      "id": "27485f45-da95-44dd-93c7-c00b19590d28",
+      "name": "Upload Short to YouTube (Private)1",
+      "type": "n8n-nodes-base.youTube",
+      "typeVersion": 1,
+      "position": [
+        2256,
+        1648
+      ],
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "chatId": "={{$('Classify Telegram update1').item.json.chatId}}",
+        "text": "The YouTube upload did not finish. Your preview is still available; check the n8n execution error and try again after fixing it.",
+        "additionalFields": {}
+      },
+      "id": "ce4349d8-7877-4121-b9cd-22e7cd20cd40",
+      "name": "Tell user upload failed1",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        2736,
+        1840
+      ]
+    },
+    {
+      "parameters": {
+        "chatId": "={{$('Classify Telegram update1').item.json.chatId}}",
+        "text": "={{'Video processing failed: ' + ($json.job?.error || 'unknown processor error')}}",
+        "additionalFields": {}
+      },
+      "id": "4be22503-b902-419f-b4e6-ea52733385c1",
+      "name": "Processing failed1",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        2288,
+        1456
+      ]
+    },
+    {
+      "parameters": {
+        "chatId": "={{$('Classify Telegram update1').item.json.chatId}}",
+        "text": "Processing is taking longer than expected. Check the worker and try again later.",
+        "additionalFields": {}
+      },
+      "id": "4237cf51-3c66-4082-a93a-ec3fa9d6c353",
+      "name": "Processing timed out1",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        2288,
+        1568
+      ]
+    },
+    {
+      "parameters": {
+        "chatId": "={{$json.chatId}}",
+        "text": "Send me a video to begin. For this first stage, the file must be no larger than 20 MB for the standard Telegram Bot API download. Once received, I will show the three processing options.",
+        "additionalFields": {}
+      },
+      "id": "80ab1a9c-fee3-4c43-8249-1c67d9d874ed",
+      "name": "Help / unsupported message1",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        1200,
+        896
+      ]
+    }
+  ],
+  "connections": {
+    "Telegram Trigger": {
+      "main": [
+        [
+          {
+            "node": "Classify Telegram update",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Classify Telegram update": {
+      "main": [
+        [
+          {
+            "node": "Route update",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Route update": {
+      "main": [
+        [
+          {
+            "node": "Within Telegram bot download limit?",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Acknowledge button click",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Help / unsupported message",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Apply title edit",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Help / unsupported message",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Within Telegram bot download limit?": {
+      "main": [
+        [
+          {
+            "node": "Get a file",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Explain Telegram file limit",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Acknowledge button click": {
+      "main": [
+        [
+          {
+            "node": "Route callback action",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get a file": {
+      "main": [
+        [
+          {
+            "node": "HTTP Request1",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "HTTP Request": {
+      "main": [
+        [
+          {
+            "node": "Confirm selected mode",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Initialize polling",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Route callback action": {
+      "main": [
+        [
+          {
+            "node": "HTTP Request",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "HTTP Request",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "HTTP Request",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Record approval",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Record rejection",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Request title edit",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Help / unsupported message",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Wait before checking job": {
+      "main": [
+        [
+          {
+            "node": "Get processing job",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get processing job": {
+      "main": [
+        [
+          {
+            "node": "Classify processing result",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Classify processing result": {
+      "main": [
+        [
+          {
+            "node": "Wait before checking job",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Split rendered Shorts",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Processing failed",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Processing timed out",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        []
+      ]
+    },
+    "Split rendered Shorts": {
+      "main": [
+        [
+          {
+            "node": "Download rendered Short",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Download rendered Short": {
+      "main": [
+        [
+          {
+            "node": "Send preview for review",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Record approval": {
+      "main": [
+        [
+          {
+            "node": "Download approved Short",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Record rejection": {
+      "main": [
+        [
+          {
+            "node": "Rejection status reply",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Request title edit": {
+      "main": [
+        [
+          {
+            "node": "Ask for replacement title",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Apply title edit": {
+      "main": [
+        [
+          {
+            "node": "Title edit confirmation",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "HTTP Request1": {
+      "main": [
+        [
+          {
+            "node": "Confirm video and show options",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Download approved Short": {
+      "main": [
+        [
+          {
+            "node": "Upload Short to YouTube (Private)",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Restore preview after upload failure",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Upload Short to YouTube (Private)": {
+      "main": [
+        [
+          {
+            "node": "Mark Short published",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Restore preview after upload failure",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Mark Short published": {
+      "main": [
+        [
+          {
+            "node": "Approval status reply",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Tell user publishing record failed",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Restore preview after upload failure": {
+      "main": [
+        [
+          {
+            "node": "Tell user upload failed",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Telegram Trigger1": {
+      "main": [
+        [
+          {
+            "node": "Classify Telegram update1",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Classify Telegram update1": {
+      "main": [
+        [
+          {
+            "node": "Route update1",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Route update1": {
+      "main": [
+        [
+          {
+            "node": "Within Telegram bot download limit?1",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Help / unsupported message1",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Help / unsupported message1",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Help / unsupported message1",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Within Telegram bot download limit?1": {
+      "main": [
+        [
+          {
+            "node": "Get a file1",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Explain Telegram file limit1",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get a file1": {
+      "main": [
+        [
+          {
+            "node": "HTTP Request2",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "HTTP Request2": {
+      "main": [
+        [
+          {
+            "node": "HTTP Request3",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Confirm video and show options1": {
+      "main": [
+        [
+          {
+            "node": "Initialize polling1",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "HTTP Request3": {
+      "main": [
+        [
+          {
+            "node": "Confirm video and show options1",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Initialize polling1": {
+      "main": [
+        [
+          {
+            "node": "Wait before checking job1",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Wait before checking job1": {
+      "main": [
+        [
+          {
+            "node": "Get processing job1",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get processing job1": {
+      "main": [
+        [
+          {
+            "node": "Classify processing result1",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Classify processing result1": {
+      "main": [
+        [
+          {
+            "node": "Route processing result1",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Route processing result1": {
+      "main": [
+        [
+          {
+            "node": "Wait before checking job1",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Split rendered Shorts1",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Processing failed1",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Processing timed out1",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Split rendered Shorts1": {
+      "main": [
+        [
+          {
+            "node": "Download rendered Short1",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Download rendered Short1": {
+      "main": [
+        [
+          {
+            "node": "Upload Short to YouTube (Private)1",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Upload Short to YouTube (Private)1": {
+      "main": [
+        [
+          {
+            "node": "Confirm private YouTube upload",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Report YouTube upload failure",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  }
+}

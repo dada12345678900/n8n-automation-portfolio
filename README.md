@@ -13,6 +13,8 @@ Automations for **Meta ads, e-commerce and content** — built in [n8n](https://
 | [Long Video → Shorts with Approval](./video-to-shorts) | Workflow | New long video is sent to a clipping API, clips are approved in Telegram, approved clips get AI titles and captions. |
 | [Shorts Uploader + Cloud Backup](./shorts-uploader) | Workflow | Scheduled YouTube Shorts upload (checks ≤60s and vertical), backup to Dropbox, verifies both, then deletes the local file to save storage. |
 | [Weekly Shorts Analytics](./shorts-analytics) | Workflow | Every Monday, YouTube Analytics per video (views, watch time, average view %) is appended to a sheet to learn what keeps viewers watching. |
+| [YouTube Shorts Bot](./youtube-shorts-bot) | Workflow | Send a long video to a Telegram bot; it is cut into vertical Shorts, each previewed with Approve/Reject/Edit-title buttons, and approved ones are uploaded to YouTube (Private). |
+| [Drive → Facebook Reels Auto-Poster](./facebook-reels-autoposter) | Workflow | Drop a video in a Google Drive folder; it is posted as a Facebook Reel at the next slot, with the caption and first comment from sidecar .txt files, then filed and reported in Telegram. |
 
 ## Principles
 - **Human approval** on anything that spends money or sends messages.

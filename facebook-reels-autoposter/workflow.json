@@ -1,0 +1,1309 @@
+{
+  "name": "Drive → Facebook Reels Auto-Poster",
+  "nodes": [
+    {
+      "id": "6eaa5956-c74a-5e7c-b39c-980a51559cfb",
+      "name": "Every 5 min",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "minutes",
+              "minutesInterval": 5
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "1ad9a579-01f9-502e-8566-252d0126d9bd",
+      "name": "Daily summary 21:00",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        300
+      ],
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "cronExpression",
+              "expression": "0 21 * * *"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "5c5ed42b-01c7-57d2-add0-d0b7df38d554",
+      "name": "CONFIG",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        220,
+        150
+      ],
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "4081794f-c190-4b34-8f51-c17367a7a0e9",
+              "name": "mode",
+              "value": "={{ $('Daily summary 21:00').isExecuted ? 'summary' : 'post' }}",
+              "type": "string"
+            },
+            {
+              "id": "534adc7e-fb22-452c-9381-814a44f766ae",
+              "name": "timezone",
+              "value": "Asia/Manila",
+              "type": "string"
+            },
+            {
+              "id": "84283346-8e0e-4d55-8b3c-0f8d33f0f96c",
+              "name": "slots",
+              "value": "{\"1\":\"06:00\",\"2\":\"12:00\",\"3\":\"18:00\"}",
+              "type": "string"
+            },
+            {
+              "id": "43ec0425-7b50-4fce-883c-cc36152bd56b",
+              "name": "toPostFolderId",
+              "value": "PUT_TO_POST_FOLDER_ID",
+              "type": "string"
+            },
+            {
+              "id": "3b7cf4de-2028-4965-ba35-5602662c0940",
+              "name": "postedFolderId",
+              "value": "PUT_POSTED_FOLDER_ID",
+              "type": "string"
+            },
+            {
+              "id": "2a087a40-9a86-4bca-83fa-f5a54135cb86",
+              "name": "failedFolderId",
+              "value": "PUT_FAILED_FOLDER_ID",
+              "type": "string"
+            },
+            {
+              "id": "171e0d69-c03f-4d64-aba6-952d28e0948c",
+              "name": "pageId",
+              "value": "PUT_PAANO_PH_PAGE_ID",
+              "type": "string"
+            },
+            {
+              "id": "bd698728-adca-4cb4-82f6-468f5a18589f",
+              "name": "graphVersion",
+              "value": "v21.0",
+              "type": "string"
+            },
+            {
+              "id": "ef673a47-2e62-4759-adff-bb9cbadbad30",
+              "name": "telegramChatId",
+              "value": "PUT_TELEGRAM_CHAT_ID",
+              "type": "string"
+            },
+            {
+              "id": "127e4908-0901-458e-a9d8-5e877a5eb344",
+              "name": "captionSource",
+              "value": "sidecar .txt with same name, else title (dashes to spaces) + defaultHashtags",
+              "type": "string"
+            },
+            {
+              "id": "8603829d-ecc6-44fe-9ae8-468bf342462e",
+              "name": "defaultHashtags",
+              "value": "#paanoph #PaanoPH #fyp #reels",
+              "type": "string"
+            },
+            {
+              "id": "e11ba6e0-0305-49e4-917e-2ca9d9275fb9",
+              "name": "lateAlertMinutes",
+              "value": 60,
+              "type": "number"
+            }
+          ]
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "a76125ac-1e0d-5375-8459-74b745b4bb03",
+      "name": "Summary run?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        440,
+        150
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "m1",
+              "leftValue": "={{ $json.mode }}",
+              "rightValue": "summary",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "75a84036-a4cc-5c12-a0ae-a24fd7179214",
+      "name": "List To Post",
+      "type": "n8n-nodes-base.googleDrive",
+      "typeVersion": 3,
+      "position": [
+        660,
+        0
+      ],
+      "parameters": {
+        "resource": "fileFolder",
+        "searchMethod": "query",
+        "queryString": "={{ \"'\" + $('CONFIG').first().json.toPostFolderId + \"' in parents and trashed = false\" }}",
+        "returnAll": true,
+        "filter": {},
+        "options": {
+          "fields": [
+            "id",
+            "name",
+            "mimeType"
+          ]
+        }
+      },
+      "alwaysOutputData": true
+    },
+    {
+      "id": "f868155a-0922-5e2c-bd70-8a059d57eaaa",
+      "name": "Plan",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        880,
+        0
+      ],
+      "parameters": {
+        "jsCode": "// Pure logic shared by the n8n Code nodes (embedded by the build script) and the node tests.\nconst NAME_RE = /^(.+)_(\\d{4})-(\\d{2})-(\\d{2})_(\\d+)\\.(mp4|mov|m4v)$/i;\nfunction parseName(name, slots) {\n  const m = NAME_RE.exec(name || '');\n  if (!m) return { ok: false, reason: 'name does not match <Title>_<YYYY-MM-DD>_<N>.mp4' };\n  const [, title, y, mo, d, slot] = m;\n  const date = `${y}-${mo}-${d}`;\n  const dt = new Date(Date.UTC(+y, +mo - 1, +d));\n  if (dt.getUTCFullYear() !== +y || dt.getUTCMonth() !== +mo - 1 || dt.getUTCDate() !== +d) return { ok: false, reason: 'invalid date ' + date };\n  const time = slots[String(Number(slot))];\n  if (!time || !/^\\d{1,2}:\\d{2}$/.test(time)) return { ok: false, reason: `slot ${slot} not in CONFIG slots (${Object.keys(slots).join(',')})` };\n  return { ok: true, title, date, slot: String(Number(slot)), time, base: name.replace(/\\.[^.]+$/, '') };\n}\n// Offset of a time zone at a given instant, in minutes (e.g. Asia/Manila = +480)\nfunction tzOffsetMin(tz, at) {\n  const p = Object.fromEntries(new Intl.DateTimeFormat('en-US', { timeZone: tz, hourCycle: 'h23', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit' }).formatToParts(at).map(x => [x.type, x.value]));\n  return (Date.UTC(+p.year, +p.month - 1, +p.day, +p.hour, +p.minute, +p.second) - at.getTime()) / 60000;\n}\n// Local wall time in tz -> real UTC instant\nfunction zonedToUtc(date, time, tz) {\n  const [y, mo, d] = date.split('-').map(Number), [h, mi] = time.split(':').map(Number);\n  const guess = Date.UTC(y, mo - 1, d, h, mi);\n  let t = guess - tzOffsetMin(tz, new Date(guess)) * 60000;\n  t = guess - tzOffsetMin(tz, new Date(t)) * 60000;\n  return new Date(t);\n}\nfunction localDate(tz, at, addDays = 0) {\n  return new Intl.DateTimeFormat('en-CA', { timeZone: tz }).format(new Date(at.getTime() + addDays * 86400000));\n}\nfunction preview(text, n = 80) {\n  const t = (text || '').replace(/\\s+/g, ' ').trim();\n  return t.length > n ? t.slice(0, n - 1).trimEnd() + '…' : t;\n}\nfunction makeCaption(title, sidecarText, hashtags) {\n  const s = (sidecarText || '').trim();\n  if (s) return s;\n  const t = title.replace(/[-_]+/g, ' ').replace(/\\s+/g, ' ').trim();\n  return (hashtags || '').trim() ? `${t}\\n\\n${hashtags.trim()}` : t;\n}\n// files: [{id,name}] from the To Post folder. Returns {due:[], bad:[], waiting:[]}\nfunction plan(files, cfg, now) {\n  const slots = typeof cfg.slots === 'string' ? JSON.parse(cfg.slots) : cfg.slots;\n  const txt = {};\n  for (const f of files) if (/\\.txt$/i.test(f.name)) txt[f.name.replace(/\\.txt$/i, '')] = f.id;\n  const out = { due: [], bad: [], waiting: [] };\n  for (const f of files) {\n    if (/\\.txt$/i.test(f.name) || /folder$/.test(f.mimeType || '')) continue;\n    const p = parseName(f.name, slots);\n    if (!p.ok) { out.bad.push({ fileId: f.id, file: f.name, reason: p.reason }); continue; }\n    const at = zonedToUtc(p.date, p.time, cfg.timezone);\n    const item = { fileId: f.id, file: f.name, ...p, scheduledUtc: at.toISOString(), sidecarId: txt[p.base] || '', commentId: txt[p.base + '.comment'] || '', lateMin: Math.max(0, Math.round((now - at) / 60000)) };\n    (now >= at ? out.due : out.waiting).push(item);\n  }\n  out.due.sort((a, b) => a.scheduledUtc.localeCompare(b.scheduledUtc));\n  out.waiting.sort((a, b) => a.scheduledUtc.localeCompare(b.scheduledUtc));\n  return out;\n}\nif (typeof module !== 'undefined') module.exports = { parseName, tzOffsetMin, zonedToUtc, localDate, makeCaption, preview, plan };\n\nconst cfg = $('CONFIG').first().json;\nconst files = $input.all().map(i => i.json).filter(f => f.id && f.name);\nconst r = plan(files, cfg, new Date());\nconst out = r.bad.map(b => ({ json: { kind: 'bad', ...b } }));\nif (r.due[0]) out.push({ json: { kind: 'due', ...r.due[0], waitingDue: r.due.length - 1 } }); // one post per run; next run picks the rest\nreturn out;"
+      }
+    },
+    {
+      "id": "43b73325-bf5e-5e9b-9a5f-716bf24369ac",
+      "name": "Bad name?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        1100,
+        0
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "b1",
+              "leftValue": "={{ $json.kind }}",
+              "rightValue": "bad",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "3c21ccee-a4ed-5201-9836-6f598189c801",
+      "name": "Move bad file to Failed",
+      "type": "n8n-nodes-base.googleDrive",
+      "typeVersion": 3,
+      "position": [
+        1320,
+        -200
+      ],
+      "parameters": {
+        "operation": "move",
+        "fileId": {
+          "__rl": true,
+          "value": "={{ $json.fileId }}",
+          "mode": "id"
+        },
+        "driveId": {
+          "__rl": true,
+          "value": "My Drive",
+          "mode": "list",
+          "cachedResultName": "My Drive"
+        },
+        "folderId": {
+          "__rl": true,
+          "value": "={{ $('CONFIG').first().json.failedFolderId }}",
+          "mode": "id"
+        }
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "id": "950f056c-cd26-5572-8297-09c2ac538a08",
+      "name": "Telegram: bad name",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        1540,
+        -200
+      ],
+      "parameters": {
+        "chatId": "={{ $('CONFIG').first().json.telegramChatId }}",
+        "text": "={{ '⚠️ Skipped: ' + $('Bad name?').item.json.file + ' | ' + $('Bad name?').item.json.reason + ' | moved to Failed. Rename to <Title>_<YYYY-MM-DD>_<N>.mp4 and put it back in To Post.' }}",
+        "additionalFields": {
+          "appendAttribution": false
+        }
+      }
+    },
+    {
+      "id": "e920f0e1-29eb-514a-9348-700f708ce348",
+      "name": "Has caption .txt?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        1320,
+        100
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "s1",
+              "leftValue": "={{ $json.sidecarId }}",
+              "rightValue": "",
+              "operator": {
+                "type": "string",
+                "operation": "notEmpty",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "b4b4dddc-96f7-54a6-959b-453168ab71c8",
+      "name": "Download caption .txt",
+      "type": "n8n-nodes-base.googleDrive",
+      "typeVersion": 3,
+      "position": [
+        1540,
+        0
+      ],
+      "parameters": {
+        "operation": "download",
+        "fileId": {
+          "__rl": true,
+          "value": "={{ $json.sidecarId }}",
+          "mode": "id"
+        },
+        "options": {
+          "binaryPropertyName": "caption"
+        }
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "id": "573595aa-f099-557e-aba8-922a9142236c",
+      "name": "Build caption",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1760,
+        100
+      ],
+      "parameters": {
+        "jsCode": "// Pure logic shared by the n8n Code nodes (embedded by the build script) and the node tests.\nconst NAME_RE = /^(.+)_(\\d{4})-(\\d{2})-(\\d{2})_(\\d+)\\.(mp4|mov|m4v)$/i;\nfunction parseName(name, slots) {\n  const m = NAME_RE.exec(name || '');\n  if (!m) return { ok: false, reason: 'name does not match <Title>_<YYYY-MM-DD>_<N>.mp4' };\n  const [, title, y, mo, d, slot] = m;\n  const date = `${y}-${mo}-${d}`;\n  const dt = new Date(Date.UTC(+y, +mo - 1, +d));\n  if (dt.getUTCFullYear() !== +y || dt.getUTCMonth() !== +mo - 1 || dt.getUTCDate() !== +d) return { ok: false, reason: 'invalid date ' + date };\n  const time = slots[String(Number(slot))];\n  if (!time || !/^\\d{1,2}:\\d{2}$/.test(time)) return { ok: false, reason: `slot ${slot} not in CONFIG slots (${Object.keys(slots).join(',')})` };\n  return { ok: true, title, date, slot: String(Number(slot)), time, base: name.replace(/\\.[^.]+$/, '') };\n}\n// Offset of a time zone at a given instant, in minutes (e.g. Asia/Manila = +480)\nfunction tzOffsetMin(tz, at) {\n  const p = Object.fromEntries(new Intl.DateTimeFormat('en-US', { timeZone: tz, hourCycle: 'h23', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit' }).formatToParts(at).map(x => [x.type, x.value]));\n  return (Date.UTC(+p.year, +p.month - 1, +p.day, +p.hour, +p.minute, +p.second) - at.getTime()) / 60000;\n}\n// Local wall time in tz -> real UTC instant\nfunction zonedToUtc(date, time, tz) {\n  const [y, mo, d] = date.split('-').map(Number), [h, mi] = time.split(':').map(Number);\n  const guess = Date.UTC(y, mo - 1, d, h, mi);\n  let t = guess - tzOffsetMin(tz, new Date(guess)) * 60000;\n  t = guess - tzOffsetMin(tz, new Date(t)) * 60000;\n  return new Date(t);\n}\nfunction localDate(tz, at, addDays = 0) {\n  return new Intl.DateTimeFormat('en-CA', { timeZone: tz }).format(new Date(at.getTime() + addDays * 86400000));\n}\nfunction preview(text, n = 80) {\n  const t = (text || '').replace(/\\s+/g, ' ').trim();\n  return t.length > n ? t.slice(0, n - 1).trimEnd() + '…' : t;\n}\nfunction makeCaption(title, sidecarText, hashtags) {\n  const s = (sidecarText || '').trim();\n  if (s) return s;\n  const t = title.replace(/[-_]+/g, ' ').replace(/\\s+/g, ' ').trim();\n  return (hashtags || '').trim() ? `${t}\\n\\n${hashtags.trim()}` : t;\n}\n// files: [{id,name}] from the To Post folder. Returns {due:[], bad:[], waiting:[]}\nfunction plan(files, cfg, now) {\n  const slots = typeof cfg.slots === 'string' ? JSON.parse(cfg.slots) : cfg.slots;\n  const txt = {};\n  for (const f of files) if (/\\.txt$/i.test(f.name)) txt[f.name.replace(/\\.txt$/i, '')] = f.id;\n  const out = { due: [], bad: [], waiting: [] };\n  for (const f of files) {\n    if (/\\.txt$/i.test(f.name) || /folder$/.test(f.mimeType || '')) continue;\n    const p = parseName(f.name, slots);\n    if (!p.ok) { out.bad.push({ fileId: f.id, file: f.name, reason: p.reason }); continue; }\n    const at = zonedToUtc(p.date, p.time, cfg.timezone);\n    const item = { fileId: f.id, file: f.name, ...p, scheduledUtc: at.toISOString(), sidecarId: txt[p.base] || '', commentId: txt[p.base + '.comment'] || '', lateMin: Math.max(0, Math.round((now - at) / 60000)) };\n    (now >= at ? out.due : out.waiting).push(item);\n  }\n  out.due.sort((a, b) => a.scheduledUtc.localeCompare(b.scheduledUtc));\n  out.waiting.sort((a, b) => a.scheduledUtc.localeCompare(b.scheduledUtc));\n  return out;\n}\nif (typeof module !== 'undefined') module.exports = { parseName, tzOffsetMin, zonedToUtc, localDate, makeCaption, preview, plan };\n\nconst cfg = $('CONFIG').first().json;\nconst due = $('Plan').all().map(i => i.json).find(j => j.kind === 'due');\nlet side = '';\nconst b = $input.first().binary;\nif (b && b.caption) side = (await this.helpers.getBinaryDataBuffer(0, 'caption')).toString('utf8');\nreturn [{ json: { ...due, caption: makeCaption(due.title, side, cfg.defaultHashtags), captionFrom: side.trim() ? 'txt' : 'title' } }];"
+      }
+    },
+    {
+      "id": "2885a703-de1c-553e-b71d-3ef83d99fc3b",
+      "name": "Get Page name",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1980,
+        100
+      ],
+      "parameters": {
+        "method": "GET",
+        "url": "={{ 'https://graph.facebook.com/' + $('CONFIG').first().json.graphVersion + '/' + $('CONFIG').first().json.pageId + '?fields=name' }}",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "options": {
+          "timeout": 300000
+        }
+      },
+      "onError": "continueErrorOutput"
+    },
+    {
+      "id": "cad35e12-aba7-520b-a85e-301a8dfc228a",
+      "name": "Reel: start",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        2200,
+        100
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ 'https://graph.facebook.com/' + $('CONFIG').first().json.graphVersion + '/' + $('CONFIG').first().json.pageId + '/video_reels' }}",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "options": {
+          "timeout": 300000
+        },
+        "sendBody": true,
+        "contentType": "form-urlencoded",
+        "bodyParameters": {
+          "parameters": [
+            {
+              "name": "upload_phase",
+              "value": "start"
+            }
+          ]
+        }
+      },
+      "onError": "continueErrorOutput"
+    },
+    {
+      "id": "be4a1757-b0d6-5c45-9183-11b15a68631a",
+      "name": "Download video",
+      "type": "n8n-nodes-base.googleDrive",
+      "typeVersion": 3,
+      "position": [
+        2420,
+        100
+      ],
+      "parameters": {
+        "operation": "download",
+        "fileId": {
+          "__rl": true,
+          "value": "={{ $('Build caption').first().json.fileId }}",
+          "mode": "id"
+        },
+        "options": {
+          "binaryPropertyName": "data"
+        }
+      },
+      "onError": "continueErrorOutput"
+    },
+    {
+      "id": "ccb5bab7-a9c9-50e0-993a-030ca04e52d3",
+      "name": "Measure size",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2640,
+        100
+      ],
+      "parameters": {
+        "jsCode": "const buf = await this.helpers.getBinaryDataBuffer(0, 'data');\nif (!buf.length) throw new Error('Downloaded video is empty');\nreturn [{ json: { file_size: buf.length }, binary: $input.first().binary }];"
+      }
+    },
+    {
+      "id": "0a21ba3c-8579-5d86-9c05-545b32894cad",
+      "name": "Reel: upload binary",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        2860,
+        100
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $('Reel: start').first().json.upload_url || ('https://rupload.facebook.com/video-upload/' + $('CONFIG').first().json.graphVersion + '/' + $('Reel: start').first().json.video_id) }}",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "options": {
+          "timeout": 300000
+        },
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "offset",
+              "value": "0"
+            },
+            {
+              "name": "file_size",
+              "value": "={{ $json.file_size }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "contentType": "binaryData",
+        "inputDataFieldName": "data"
+      },
+      "onError": "continueErrorOutput"
+    },
+    {
+      "id": "48245d93-2156-52c8-a673-0fb8bc23657e",
+      "name": "Reel: finish (publish)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        3080,
+        100
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ 'https://graph.facebook.com/' + $('CONFIG').first().json.graphVersion + '/' + $('CONFIG').first().json.pageId + '/video_reels' }}",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "options": {
+          "timeout": 300000
+        },
+        "sendBody": true,
+        "contentType": "form-urlencoded",
+        "bodyParameters": {
+          "parameters": [
+            {
+              "name": "upload_phase",
+              "value": "finish"
+            },
+            {
+              "name": "video_id",
+              "value": "={{ $('Reel: start').first().json.video_id }}"
+            },
+            {
+              "name": "video_state",
+              "value": "PUBLISHED"
+            },
+            {
+              "name": "description",
+              "value": "={{ $('Build caption').first().json.caption }}"
+            }
+          ]
+        }
+      },
+      "onError": "continueErrorOutput"
+    },
+    {
+      "id": "080d02e9-e853-53cc-b3aa-1fcd87ea2938",
+      "name": "Check publish",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        3300,
+        100
+      ],
+      "parameters": {
+        "jsCode": "const r = $input.first().json;\nif (r.success === false || r.error) throw new Error('Facebook did not accept the publish: ' + JSON.stringify(r).slice(0, 300));\nreturn [{ json: { video_id: $('Reel: start').first().json.video_id } }];"
+      },
+      "onError": "continueErrorOutput"
+    },
+    {
+      "id": "f854449d-94a2-57c8-bed5-e121678f25ed",
+      "name": "Get permalink",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        3520,
+        100
+      ],
+      "parameters": {
+        "method": "GET",
+        "url": "={{ 'https://graph.facebook.com/' + $('CONFIG').first().json.graphVersion + '/' + $json.video_id + '?fields=permalink_url,status' }}",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "options": {
+          "timeout": 300000
+        }
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "id": "0f9dd2f1-0ba6-5ade-8df7-60e8cb25e063",
+      "name": "Has comment .txt?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        3740,
+        100
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "c1",
+              "leftValue": "={{ $('Build caption').first().json.commentId }}",
+              "rightValue": "",
+              "operator": {
+                "type": "string",
+                "operation": "notEmpty",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "28db68c3-c158-59a1-a676-98a91f6e8e3b",
+      "name": "Download comment .txt",
+      "type": "n8n-nodes-base.googleDrive",
+      "typeVersion": 3,
+      "position": [
+        3960,
+        0
+      ],
+      "parameters": {
+        "operation": "download",
+        "fileId": {
+          "__rl": true,
+          "value": "={{ $('Build caption').first().json.commentId }}",
+          "mode": "id"
+        },
+        "options": {
+          "binaryPropertyName": "comment"
+        }
+      },
+      "onError": "continueRegularOutput",
+      "alwaysOutputData": true
+    },
+    {
+      "id": "039faf9b-a41c-52b2-be8d-d02e2c244342",
+      "name": "Read comment",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        4180,
+        0
+      ],
+      "parameters": {
+        "jsCode": "const b = $input.first().binary;\nconst text = b && b.comment ? (await this.helpers.getBinaryDataBuffer(0, 'comment')).toString('utf8').trim() : '';\nreturn [{ json: { message: text } }];"
+      }
+    },
+    {
+      "id": "9422288f-0540-53ac-8097-15ed2061784a",
+      "name": "Post first comment",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        4400,
+        0
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ 'https://graph.facebook.com/' + $('CONFIG').first().json.graphVersion + '/' + $('Check publish').first().json.video_id + '/comments' }}",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "options": {
+          "timeout": 300000
+        },
+        "sendBody": true,
+        "contentType": "form-urlencoded",
+        "bodyParameters": {
+          "parameters": [
+            {
+              "name": "message",
+              "value": "={{ $json.message }}"
+            }
+          ]
+        }
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "id": "e9726c4e-b419-5cbb-853c-207b8b3fb8c6",
+      "name": "Move video to Posted",
+      "type": "n8n-nodes-base.googleDrive",
+      "typeVersion": 3,
+      "position": [
+        4620,
+        100
+      ],
+      "parameters": {
+        "operation": "move",
+        "fileId": {
+          "__rl": true,
+          "value": "={{ $('Build caption').first().json.fileId }}",
+          "mode": "id"
+        },
+        "driveId": {
+          "__rl": true,
+          "value": "My Drive",
+          "mode": "list",
+          "cachedResultName": "My Drive"
+        },
+        "folderId": {
+          "__rl": true,
+          "value": "={{ $('CONFIG').first().json.postedFolderId }}",
+          "mode": "id"
+        }
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "id": "8c7a81cd-6b59-59e2-8882-ed4d73658732",
+      "name": "Telegram: uploaded",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        4840,
+        0
+      ],
+      "parameters": {
+        "chatId": "={{ $('CONFIG').first().json.telegramChatId }}",
+        "text": "={{ (() => { const d = $('Build caption').first().json; const vid = $('Check publish').first().json.video_id; const p = $('Get permalink').first().json.permalink_url; const link = p ? (p.startsWith('http') ? p : 'https://www.facebook.com' + p) : 'https://www.facebook.com/reel/' + vid; const cap = d.caption.replace(/\\s+/g,' ').trim(); const capShort = cap.length > 80 ? cap.slice(0,79).trimEnd() + '…' : cap; let cm = ''; if (d.commentId) { const r = $('Post first comment').isExecuted ? $('Post first comment').first().json : {}; cm = r && r.id ? ' | 💬 first comment posted' : ' | ⚠️ first comment NOT posted (' + String((r && r.error && (r.error.message || r.error)) || 'empty or unreadable .comment.txt').slice(0,120) + ')'; } return '✅ Uploaded: ' + d.title.replace(/-/g,' ') + ' | Page: ' + ($('Get Page name').first().json.name || $('CONFIG').first().json.pageId) + ' | Slot ' + d.slot + ' (' + d.time + ' PH) | ' + link + cm + '\\nCaption (' + d.captionFrom + '): ' + capShort + (d.lateMin > $('CONFIG').first().json.lateAlertMinutes ? '\\nPosted ' + d.lateMin + ' min late' : '') + (d.waitingDue ? '\\n' + d.waitingDue + ' more due, next run' : ''); })() }}",
+        "additionalFields": {
+          "appendAttribution": false
+        }
+      }
+    },
+    {
+      "id": "c031b08a-630f-5445-b153-17d68b45e4f0",
+      "name": "Sidecars to move",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        4840,
+        200
+      ],
+      "parameters": {
+        "jsCode": "const d = $('Build caption').first().json;\nreturn [d.sidecarId, d.commentId].filter(Boolean).map(id => ({ json: { id } }));"
+      }
+    },
+    {
+      "id": "94da832d-f67d-5cfb-9d91-bdca9bd2c351",
+      "name": "Move .txt files to Posted",
+      "type": "n8n-nodes-base.googleDrive",
+      "typeVersion": 3,
+      "position": [
+        5060,
+        200
+      ],
+      "parameters": {
+        "operation": "move",
+        "fileId": {
+          "__rl": true,
+          "value": "={{ $json.id }}",
+          "mode": "id"
+        },
+        "driveId": {
+          "__rl": true,
+          "value": "My Drive",
+          "mode": "list",
+          "cachedResultName": "My Drive"
+        },
+        "folderId": {
+          "__rl": true,
+          "value": "={{ $('CONFIG').first().json.postedFolderId }}",
+          "mode": "id"
+        }
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "id": "27903d40-7f31-5f45-8519-abf5dfbda64d",
+      "name": "Failure reason",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2860,
+        450
+      ],
+      "parameters": {
+        "jsCode": "const j = $input.first().json || {};\nconst e = j.error || {};\nconst reason = (e.message || e.description || (typeof e === 'string' ? e : '') || JSON.stringify(j)).toString().slice(0, 400);\nconst d = $('Build caption').first().json;\nreturn [{ json: { fileId: d.fileId, file: d.file, reason } }];"
+      }
+    },
+    {
+      "id": "c8df8787-ffee-59a3-a349-1cfab42bfa1a",
+      "name": "Move video to Failed",
+      "type": "n8n-nodes-base.googleDrive",
+      "typeVersion": 3,
+      "position": [
+        3080,
+        450
+      ],
+      "parameters": {
+        "operation": "move",
+        "fileId": {
+          "__rl": true,
+          "value": "={{ $json.fileId }}",
+          "mode": "id"
+        },
+        "driveId": {
+          "__rl": true,
+          "value": "My Drive",
+          "mode": "list",
+          "cachedResultName": "My Drive"
+        },
+        "folderId": {
+          "__rl": true,
+          "value": "={{ $('CONFIG').first().json.failedFolderId }}",
+          "mode": "id"
+        }
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "id": "d5f10bf8-1a6f-5e74-bf1b-748c742eaa48",
+      "name": "Telegram: failed",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        3300,
+        450
+      ],
+      "parameters": {
+        "chatId": "={{ $('CONFIG').first().json.telegramChatId }}",
+        "text": "={{ '❌ Failed: ' + $('Failure reason').first().json.file + ' | ' + $('Failure reason').first().json.reason + ' | moved to Failed (put it back in To Post to retry)' }}",
+        "additionalFields": {
+          "appendAttribution": false
+        }
+      }
+    },
+    {
+      "id": "d186aae2-8eaa-50ba-9468-8bd84b5b84b7",
+      "name": "List Posted",
+      "type": "n8n-nodes-base.googleDrive",
+      "typeVersion": 3,
+      "position": [
+        660,
+        300
+      ],
+      "parameters": {
+        "resource": "fileFolder",
+        "searchMethod": "query",
+        "queryString": "={{ \"'\" + $('CONFIG').first().json.postedFolderId + \"' in parents and trashed = false\" }}",
+        "returnAll": true,
+        "filter": {},
+        "options": {
+          "fields": [
+            "id",
+            "name",
+            "mimeType"
+          ]
+        }
+      },
+      "alwaysOutputData": true
+    },
+    {
+      "id": "54209548-d731-5b25-acce-063622d1845e",
+      "name": "List To Post (summary)",
+      "type": "n8n-nodes-base.googleDrive",
+      "typeVersion": 3,
+      "position": [
+        880,
+        300
+      ],
+      "parameters": {
+        "resource": "fileFolder",
+        "searchMethod": "query",
+        "queryString": "={{ \"'\" + $('CONFIG').first().json.toPostFolderId + \"' in parents and trashed = false\" }}",
+        "returnAll": true,
+        "filter": {},
+        "options": {
+          "fields": [
+            "id",
+            "name",
+            "mimeType"
+          ]
+        }
+      },
+      "alwaysOutputData": true,
+      "executeOnce": true
+    },
+    {
+      "id": "7f6d9c06-1ee6-5d22-bddc-ad477b644045",
+      "name": "Build summary",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1100,
+        300
+      ],
+      "parameters": {
+        "jsCode": "// Pure logic shared by the n8n Code nodes (embedded by the build script) and the node tests.\nconst NAME_RE = /^(.+)_(\\d{4})-(\\d{2})-(\\d{2})_(\\d+)\\.(mp4|mov|m4v)$/i;\nfunction parseName(name, slots) {\n  const m = NAME_RE.exec(name || '');\n  if (!m) return { ok: false, reason: 'name does not match <Title>_<YYYY-MM-DD>_<N>.mp4' };\n  const [, title, y, mo, d, slot] = m;\n  const date = `${y}-${mo}-${d}`;\n  const dt = new Date(Date.UTC(+y, +mo - 1, +d));\n  if (dt.getUTCFullYear() !== +y || dt.getUTCMonth() !== +mo - 1 || dt.getUTCDate() !== +d) return { ok: false, reason: 'invalid date ' + date };\n  const time = slots[String(Number(slot))];\n  if (!time || !/^\\d{1,2}:\\d{2}$/.test(time)) return { ok: false, reason: `slot ${slot} not in CONFIG slots (${Object.keys(slots).join(',')})` };\n  return { ok: true, title, date, slot: String(Number(slot)), time, base: name.replace(/\\.[^.]+$/, '') };\n}\n// Offset of a time zone at a given instant, in minutes (e.g. Asia/Manila = +480)\nfunction tzOffsetMin(tz, at) {\n  const p = Object.fromEntries(new Intl.DateTimeFormat('en-US', { timeZone: tz, hourCycle: 'h23', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit' }).formatToParts(at).map(x => [x.type, x.value]));\n  return (Date.UTC(+p.year, +p.month - 1, +p.day, +p.hour, +p.minute, +p.second) - at.getTime()) / 60000;\n}\n// Local wall time in tz -> real UTC instant\nfunction zonedToUtc(date, time, tz) {\n  const [y, mo, d] = date.split('-').map(Number), [h, mi] = time.split(':').map(Number);\n  const guess = Date.UTC(y, mo - 1, d, h, mi);\n  let t = guess - tzOffsetMin(tz, new Date(guess)) * 60000;\n  t = guess - tzOffsetMin(tz, new Date(t)) * 60000;\n  return new Date(t);\n}\nfunction localDate(tz, at, addDays = 0) {\n  return new Intl.DateTimeFormat('en-CA', { timeZone: tz }).format(new Date(at.getTime() + addDays * 86400000));\n}\nfunction preview(text, n = 80) {\n  const t = (text || '').replace(/\\s+/g, ' ').trim();\n  return t.length > n ? t.slice(0, n - 1).trimEnd() + '…' : t;\n}\nfunction makeCaption(title, sidecarText, hashtags) {\n  const s = (sidecarText || '').trim();\n  if (s) return s;\n  const t = title.replace(/[-_]+/g, ' ').replace(/\\s+/g, ' ').trim();\n  return (hashtags || '').trim() ? `${t}\\n\\n${hashtags.trim()}` : t;\n}\n// files: [{id,name}] from the To Post folder. Returns {due:[], bad:[], waiting:[]}\nfunction plan(files, cfg, now) {\n  const slots = typeof cfg.slots === 'string' ? JSON.parse(cfg.slots) : cfg.slots;\n  const txt = {};\n  for (const f of files) if (/\\.txt$/i.test(f.name)) txt[f.name.replace(/\\.txt$/i, '')] = f.id;\n  const out = { due: [], bad: [], waiting: [] };\n  for (const f of files) {\n    if (/\\.txt$/i.test(f.name) || /folder$/.test(f.mimeType || '')) continue;\n    const p = parseName(f.name, slots);\n    if (!p.ok) { out.bad.push({ fileId: f.id, file: f.name, reason: p.reason }); continue; }\n    const at = zonedToUtc(p.date, p.time, cfg.timezone);\n    const item = { fileId: f.id, file: f.name, ...p, scheduledUtc: at.toISOString(), sidecarId: txt[p.base] || '', commentId: txt[p.base + '.comment'] || '', lateMin: Math.max(0, Math.round((now - at) / 60000)) };\n    (now >= at ? out.due : out.waiting).push(item);\n  }\n  out.due.sort((a, b) => a.scheduledUtc.localeCompare(b.scheduledUtc));\n  out.waiting.sort((a, b) => a.scheduledUtc.localeCompare(b.scheduledUtc));\n  return out;\n}\nif (typeof module !== 'undefined') module.exports = { parseName, tzOffsetMin, zonedToUtc, localDate, makeCaption, preview, plan };\n\nconst cfg = $('CONFIG').first().json;\nconst slots = JSON.parse(cfg.slots), now = new Date();\nconst today = localDate(cfg.timezone, now), tomorrow = localDate(cfg.timezone, now, 1);\nconst names = n => $(n).all().map(i => i.json).filter(f => f.name && !/\\.txt$/i.test(f.name)).map(f => ({ f: f.name, p: parseName(f.name, slots) })).filter(x => x.p.ok);\nconst line = x => `- Slot ${x.p.slot} (${x.p.time}) ${x.p.title.replace(/-/g, ' ')}`;\nconst posted = names('List Posted').filter(x => x.p.date === today).sort((a, b) => a.p.slot - b.p.slot);\nconst queue = names('List To Post (summary)');\nconst tmr = queue.filter(x => x.p.date === tomorrow).sort((a, b) => a.p.slot - b.p.slot);\nconst overdue = queue.filter(x => x.p.date <= today);\nlet t = `📅 paano.ph daily summary (${today})\\n\\nPosted today: ${posted.length}\\n${posted.map(line).join('\\n') || '- none'}\\n\\nScheduled tomorrow (${tomorrow}): ${tmr.length}\\n${tmr.map(line).join('\\n') || '- nothing yet, add videos to To Post'}`;\nif (overdue.length) t += `\\n\\n⚠️ Still in To Post for today or earlier: ${overdue.map(x => x.f).join(', ')}`;\nreturn [{ json: { text: t } }];"
+      }
+    },
+    {
+      "id": "68a8c2d2-7c7c-5be6-a50e-78e0c68d4978",
+      "name": "Telegram: daily summary",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        1320,
+        300
+      ],
+      "parameters": {
+        "chatId": "={{ $('CONFIG').first().json.telegramChatId }}",
+        "text": "={{ $json.text }}",
+        "additionalFields": {
+          "appendAttribution": false
+        }
+      }
+    },
+    {
+      "id": "65d3265f-8488-5b0e-ade3-1a492ee17f01",
+      "name": "Setup notes",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        180,
+        -320
+      ],
+      "parameters": {
+        "width": 620,
+        "height": 260,
+        "content": "## paano-drive-to-facebook\nFile name: `<Title>_<YYYY-MM-DD>_<N>.mp4` (N = slot in CONFIG.slots, Manila time).\nCaption: `<same name>.txt` (post description). Optional first comment: `<same name>.comment.txt` (comment failure never fails the post).\nCredentials: Google Drive OAuth2 (all Drive nodes), Header Auth `Authorization: OAuth <PAGE_TOKEN>` (all HTTP nodes), Telegram bot (Telegram nodes).\nPosts max 1 video per run. Success -> Posted folder, failure -> Failed folder + Telegram.\nFallback if Reels API is refused: POST /{page-id}/videos (multipart `source` + `description`). See ~/matty/paano-fb-SETUP.md"
+      }
+    }
+  ],
+  "connections": {
+    "Every 5 min": {
+      "main": [
+        [
+          {
+            "node": "CONFIG",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Daily summary 21:00": {
+      "main": [
+        [
+          {
+            "node": "CONFIG",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "CONFIG": {
+      "main": [
+        [
+          {
+            "node": "Summary run?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Summary run?": {
+      "main": [
+        [
+          {
+            "node": "List Posted",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "List To Post",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "List To Post": {
+      "main": [
+        [
+          {
+            "node": "Plan",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Plan": {
+      "main": [
+        [
+          {
+            "node": "Bad name?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Bad name?": {
+      "main": [
+        [
+          {
+            "node": "Move bad file to Failed",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Has caption .txt?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Move bad file to Failed": {
+      "main": [
+        [
+          {
+            "node": "Telegram: bad name",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Has caption .txt?": {
+      "main": [
+        [
+          {
+            "node": "Download caption .txt",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Build caption",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Download caption .txt": {
+      "main": [
+        [
+          {
+            "node": "Build caption",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build caption": {
+      "main": [
+        [
+          {
+            "node": "Get Page name",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get Page name": {
+      "main": [
+        [
+          {
+            "node": "Reel: start",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Failure reason",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Reel: start": {
+      "main": [
+        [
+          {
+            "node": "Download video",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Failure reason",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Download video": {
+      "main": [
+        [
+          {
+            "node": "Measure size",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Failure reason",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Measure size": {
+      "main": [
+        [
+          {
+            "node": "Reel: upload binary",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Reel: upload binary": {
+      "main": [
+        [
+          {
+            "node": "Reel: finish (publish)",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Failure reason",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Reel: finish (publish)": {
+      "main": [
+        [
+          {
+            "node": "Check publish",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Failure reason",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Check publish": {
+      "main": [
+        [
+          {
+            "node": "Get permalink",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Failure reason",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get permalink": {
+      "main": [
+        [
+          {
+            "node": "Has comment .txt?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Has comment .txt?": {
+      "main": [
+        [
+          {
+            "node": "Download comment .txt",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Move video to Posted",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Download comment .txt": {
+      "main": [
+        [
+          {
+            "node": "Read comment",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read comment": {
+      "main": [
+        [
+          {
+            "node": "Post first comment",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Post first comment": {
+      "main": [
+        [
+          {
+            "node": "Move video to Posted",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Move video to Posted": {
+      "main": [
+        [
+          {
+            "node": "Telegram: uploaded",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Sidecars to move",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Sidecars to move": {
+      "main": [
+        [
+          {
+            "node": "Move .txt files to Posted",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Failure reason": {
+      "main": [
+        [
+          {
+            "node": "Move video to Failed",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Move video to Failed": {
+      "main": [
+        [
+          {
+            "node": "Telegram: failed",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "List Posted": {
+      "main": [
+        [
+          {
+            "node": "List To Post (summary)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "List To Post (summary)": {
+      "main": [
+        [
+          {
+            "node": "Build summary",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build summary": {
+      "main": [
+        [
+          {
+            "node": "Telegram: daily summary",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "Asia/Manila"
+  }
+}
